@@ -132,6 +132,27 @@ pub fn move_file_replace(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
+fn strip_verbatim_prefix(raw: &str) -> String {
+    if let Some(unc) = raw
+        .strip_prefix(r"\\?\UNC\")
+        .or_else(|| raw.strip_prefix(r"\\?\unc\"))
+    {
+        format!(r"\\{unc}")
+    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        stripped.to_owned()
+    } else {
+        raw.to_owned()
+    }
+}
+
+/// Normalize a path for `SHFileOperationW` (`FOF_ALLOWUNDO`): resolve to an
+/// absolute path and strip Windows `\\?\` / `\\?\UNC\` verbatim prefixes, which
+/// `SHFileOperationW` rejects.
+fn recycle_bin_path(path: &Path) -> Result<String> {
+    let abs = std::path::absolute(path)?;
+    Ok(strip_verbatim_prefix(&abs.to_string_lossy()))
+}
+
 /// Send a file to the Windows Recycle Bin without confirmation UI.
 #[allow(unsafe_code)]
 pub fn delete_to_recycle_bin(path: &Path) -> Result<()> {
@@ -140,8 +161,8 @@ pub fn delete_to_recycle_bin(path: &Path) -> Result<()> {
         SHFileOperationW,
     };
 
-    let abs = std::path::absolute(path)?;
-    let from: Vec<u16> = abs.to_string_lossy().encode_utf16().chain([0, 0]).collect();
+    let normalized = recycle_bin_path(path)?;
+    let from: Vec<u16> = normalized.encode_utf16().chain([0, 0]).collect();
     // SAFETY: `SHFILEOPSTRUCTW` is a plain C struct where zero-initialization is valid.
     let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
     op.wFunc = FO_DELETE;
@@ -149,15 +170,14 @@ pub fn delete_to_recycle_bin(path: &Path) -> Result<()> {
     op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16;
 
     // SAFETY: `from` stays alive for the duration of the call, is double-NUL-terminated,
-    // and holds an absolute path as required by `FOF_ALLOWUNDO`.
+    // and holds an absolute non-verbatim path as required by `FOF_ALLOWUNDO`.
     let res = unsafe { SHFileOperationW(&mut op) };
     if res != 0 {
         return Err(crate::Error::Io(std::io::Error::from_raw_os_error(res)));
     }
     if op.fAnyOperationsAborted != 0 {
         return Err(crate::Error::Io(std::io::Error::other(format!(
-            "move to Recycle Bin was aborted for '{}'",
-            abs.display()
+            "move to Recycle Bin was aborted for '{normalized}'"
         ))));
     }
     Ok(())
@@ -303,5 +323,42 @@ mod path_guard_tests {
 
         assert!(!src.exists());
         assert_eq!(std::fs::read(&dst).unwrap(), b"new");
+    }
+
+    #[test]
+    fn strip_verbatim_prefix_handles_drive_unc_and_plain_paths() {
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\C:\scoop\cache\app.zip"),
+            r"C:\scoop\cache\app.zip"
+        );
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\UNC\server\share\app.zip"),
+            r"\\server\share\app.zip"
+        );
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\unc\server\share\app.zip"),
+            r"\\server\share\app.zip"
+        );
+        assert_eq!(
+            strip_verbatim_prefix(r"C:\scoop\cache\app.zip"),
+            r"C:\scoop\cache\app.zip"
+        );
+    }
+
+    #[test]
+    fn recycle_bin_path_strips_verbatim_prefix_from_canonicalized_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("old.zip");
+        std::fs::write(&file, b"x").unwrap();
+
+        let canon = std::fs::canonicalize(&file).unwrap();
+        let normalized = recycle_bin_path(&canon).unwrap();
+
+        assert!(
+            !normalized.starts_with(r"\\?\"),
+            "verbatim prefix must be stripped: {normalized}"
+        );
+        assert!(Path::new(&normalized).is_absolute());
+        assert!(Path::new(&normalized).exists());
     }
 }

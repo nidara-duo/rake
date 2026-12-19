@@ -7,6 +7,19 @@ Each release section lists the user-visible effect, not the commits that
 produced it. Anything that changes behaviour, output, or the on-disk layout of a
 Scoop root belongs here.
 
+## [0.2.1]
+
+Release 0.2.1: refreshes workspace dependencies across the board and resolves all RustSec security advisories and warnings reported by `cargo audit`.
+
+### Fixed
+
+- Updated `serde_json` to `1.0.157` (fixing `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`, and `RUSTSEC-2026-0659`) and `url` to `2.5.9` (fixing `RUSTSEC-2026-0592`).
+- Upgraded `git2` to `0.21.0` (with `https` and `ssh` features, resolving `RUSTSEC-2026-0183` and `RUSTSEC-2026-0184`), `indicatif` to `0.18.6` (dropping unmaintained `number_prefix` / `RUSTSEC-2025-0119`), and `pin-project-lite` off yanked `0.2.17`.
+
+### Changed
+
+- Refreshed workspace dependencies to latest compatible versions, including `sha2`/`sha1`/`md-5` (`0.11`), `dirs` (`7`), `junction` (`2`), `remove_dir_all` (`1`), `walkdir` (`3`), `comfy-table` (`8`), and `sevenz-rust2` (`0.28`).
+
 ## [0.2.0]
 
 Release 0.2.0: focuses the default CLI on safe, fast Scoop companion commands, introduces `rake sift` for cache deduplication and archiving, adds `rake info -s` size previews and `bucket/app` specifiers, and makes Rake strictly Windows-only.

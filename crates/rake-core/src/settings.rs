@@ -137,6 +137,8 @@ pub fn load_from(path: &Path) -> Result<Loaded> {
     // unreachable. Falling back silently would hide the user's edit entirely, so it is
     // reported once for the section rather than once per key.
     problems.extend(check_section(&document, "status"));
+    problems.extend(check_section(&document, "update"));
+    problems.extend(check_section(&document, "info"));
 
     Ok(Loaded { settings, problems })
 }
@@ -376,6 +378,16 @@ mod tests {
         let loaded = load_text(r#"{"status":{"hide_offline_note":"yes"}}"#);
         assert!(loaded.settings.status.hide_offline_note);
         assert!(loaded.problems.is_empty(), "got {:?}", loaded.problems);
+    }
+
+    #[test]
+    fn info_and_update_sections_of_wrong_shape_are_reported() {
+        let loaded = load_text(r#"{"update":false,"info":[]}"#);
+        assert_eq!(loaded.problems.len(), 2, "got {:?}", loaded.problems);
+        assert_eq!(loaded.problems[0].key.as_deref(), Some("update"));
+        assert_eq!(loaded.problems[0].used, "all update defaults");
+        assert_eq!(loaded.problems[1].key.as_deref(), Some("info"));
+        assert_eq!(loaded.problems[1].used, "all info defaults");
     }
 
     /// The file is written as UTF-8 without a BOM. Writing one would be self-inflicted —

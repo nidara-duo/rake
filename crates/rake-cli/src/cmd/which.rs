@@ -46,8 +46,10 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
 
 fn find_in_shims(session: &Session, command: &str) -> Option<PathBuf> {
     let root = session.config().root_path.as_ref()?;
-    let shims_dir = root.join("shims");
+    find_in_shims_dir(&root.join("shims"), command)
+}
 
+fn find_in_shims_dir(shims_dir: &std::path::Path, command: &str) -> Option<PathBuf> {
     if !shims_dir.exists() {
         return None;
     }
@@ -84,5 +86,72 @@ fn find_in_shims(session: &Session, command: &str) -> Option<PathBuf> {
         }
     }
 
+    // Also check for .cmd shims (batch, jar, py, bash targets)
+    let shim_cmd = shims_dir.join(format!("{}.cmd", command));
+    if shim_cmd.exists()
+        && let Ok(content) = std::fs::read_to_string(&shim_cmd)
+    {
+        for line in content.lines() {
+            let trimmed = line.trim();
+            let rest = trimmed
+                .strip_prefix("@rem ")
+                .or_else(|| trimmed.strip_prefix("@REM "))
+                .or_else(|| {
+                    trimmed
+                        .len()
+                        .ge(&4)
+                        .then(|| trimmed.split_at(4))
+                        .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("rem "))
+                        .map(|(_, rest)| rest)
+                });
+            if let Some(path) = rest {
+                let target = PathBuf::from(path.trim());
+                if target.exists() {
+                    return Some(target);
+                }
+            }
+        }
+    }
+
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_exe_ps1_and_cmd_shims() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let shims = root.join("shims");
+        let app = root.join("apps").join("demo").join("current");
+        std::fs::create_dir_all(&shims).unwrap();
+        std::fs::create_dir_all(&app).unwrap();
+
+        let exe = app.join("demo.exe");
+        let ps1 = app.join("helper.ps1");
+        let cmd = app.join("code.cmd");
+        std::fs::write(&exe, b"MZ").unwrap();
+        std::fs::write(&ps1, b"").unwrap();
+        std::fs::write(&cmd, b"").unwrap();
+
+        std::fs::write(shims.join("demo.exe"), b"MZ").unwrap();
+        std::fs::write(
+            shims.join("demo.shim"),
+            format!("path = \"{}\"\r\n", exe.display()),
+        )
+        .unwrap();
+        std::fs::write(shims.join("helper.ps1"), format!("# {}\r\n", ps1.display())).unwrap();
+        std::fs::write(
+            shims.join("code.cmd"),
+            format!("@rem {}\r\n@\"{}\" %*\r\n", cmd.display(), cmd.display()),
+        )
+        .unwrap();
+
+        assert_eq!(find_in_shims_dir(&shims, "demo"), Some(exe));
+        assert_eq!(find_in_shims_dir(&shims, "helper"), Some(ps1));
+        assert_eq!(find_in_shims_dir(&shims, "code"), Some(cmd));
+        assert_eq!(find_in_shims_dir(&shims, "missing"), None);
+    }
 }

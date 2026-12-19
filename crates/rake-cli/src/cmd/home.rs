@@ -8,19 +8,24 @@ use rake_core::session::Session;
 /// Browse the homepage of a package
 #[derive(Debug, Parser)]
 pub struct Args {
-    /// The package name
+    /// The package name (or bucket/name)
     pub package: String,
 }
 
 pub fn execute(args: Args, session: &Session) -> Result<()> {
+    let (_, app_name, _) = rake_domain::package::parse_app_spec(&args.package);
     let packages = rake_core::operations::query::find_all_synced_by_name(session, &args.package)?;
     let matches: Vec<_> = packages
         .into_iter()
-        .filter(|p| p.name().eq_ignore_ascii_case(&args.package))
+        .filter(|p| p.name().eq_ignore_ascii_case(app_name))
         .collect();
 
     match matches.len() {
         0 => {
+            if !crate::util::has_buckets(session) {
+                eprintln!("No buckets added yet — add the default set with: rake bucket add main");
+                return Ok(());
+            }
             eprintln!("Could not find package named '{}'.", args.package);
         }
         1 => {

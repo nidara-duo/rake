@@ -50,6 +50,12 @@ pub struct Args {
 /// Scoop-compatible.
 const HEADERS: [&str; 5] = ["Name", "Installed", "Latest", "Missing Deps", "Info"];
 
+const UPDATE_CMD: &str = if cfg!(feature = "experimental-lifecycle") {
+    "rake update"
+} else {
+    "scoop update"
+};
+
 /// Resolve which mode to run in: explicit flag, then the setting, then the built-in
 /// default.
 ///
@@ -116,7 +122,7 @@ pub async fn execute(args: Args, session: &Session) -> Result<()> {
         println!(
             "{} Bucket(s) out of date. Run {} to get the latest changes.",
             style("!").yellow(),
-            style("rake update").bold(),
+            style(UPDATE_CMD).bold(),
         );
     }
 
@@ -134,7 +140,7 @@ pub async fn execute(args: Args, session: &Session) -> Result<()> {
         println!(
             "{} Bucket state is from the last {} — add --check-buckets to fetch and verify online.",
             style("i").dark_grey(),
-            style("rake update").bold(),
+            style(UPDATE_CMD).bold(),
         );
     }
 

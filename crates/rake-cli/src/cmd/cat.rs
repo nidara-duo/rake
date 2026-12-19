@@ -1,24 +1,27 @@
-use std::path::PathBuf;
-
 use anyhow::Result;
 use clap::Parser;
 use crossterm::style::Stylize;
+use rake_core::operations::query;
 use rake_core::session::Session;
 
 /// Show content of specified manifest
 #[derive(Debug, Parser)]
 #[clap(arg_required_else_help = true)]
 pub struct Args {
-    /// Name of the package
+    /// Name of the package (or bucket/name)
     pub name: String,
 }
 
 pub fn execute(args: Args, session: &Session) -> Result<()> {
-    let path = find_manifest(session, &args.name);
+    let path = query::find_manifest_path(session, &args.name)?;
 
     let path = match path {
         Some(p) => p,
         None => {
+            if !crate::util::has_buckets(session) {
+                eprintln!("No buckets added yet — add the default set with: rake bucket add main");
+                return Ok(());
+            }
             eprintln!("Could not find manifest for '{}'.", args.name);
             return Ok(());
         }
@@ -33,20 +36,4 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
     println!("{}", pretty);
 
     Ok(())
-}
-
-fn find_manifest(session: &Session, name: &str) -> Option<PathBuf> {
-    let root = session.config().root_path.as_ref()?;
-    let buckets_dir = root.join("buckets");
-
-    let bucket_entries = std::fs::read_dir(&buckets_dir).ok()?;
-    for entry in bucket_entries {
-        let bucket = entry.ok()?.path();
-        let manifest = bucket.join("bucket").join(format!("{}.json", name));
-        if manifest.exists() {
-            return Some(manifest);
-        }
-    }
-
-    None
 }

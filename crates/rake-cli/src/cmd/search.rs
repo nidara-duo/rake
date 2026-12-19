@@ -8,13 +8,11 @@ use rake_domain::package::PackageStatus;
 
 /// Search available packages from synced buckets
 #[derive(Debug, Parser)]
-#[clap(arg_required_else_help = true)]
 pub struct Args {
-    /// Query string
-    #[arg(required = true)]
+    /// Query string (regex supported; omit to list all packages)
     query: Vec<String>,
 
-    /// Use exact matching instead of substring
+    /// Use exact matching instead of regex
     #[arg(short = 'e', long)]
     explicit: bool,
 
@@ -25,8 +23,16 @@ pub struct Args {
 
 pub fn execute(args: Args, session: &Session) -> Result<()> {
     let installed = query::query_installed(session)?;
-    let synced =
-        query::query_synced_matching(session, &args.query, args.explicit, args.with_description)?;
+    let matches = query::search_synced(session, &args.query, args.explicit, args.with_description)?;
+
+    if matches.is_empty() {
+        if !crate::util::has_buckets(session) {
+            println!("No buckets added yet — add the default set with: rake bucket add main");
+            return Ok(());
+        }
+        println!("No results found.");
+        return Ok(());
+    }
 
     let installed_map: std::collections::HashMap<String, (String, bool)> = installed
         .into_iter()
@@ -43,53 +49,16 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
         })
         .collect();
 
-    let filtered: Vec<_> = synced
-        .into_iter()
-        .filter(|pkg| {
-            let name_lower = pkg.name().to_ascii_lowercase();
-            let desc_lower = pkg
-                .manifest
-                .description
-                .as_deref()
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            args.query.iter().any(|q| {
-                let q_lower = q.to_ascii_lowercase();
-                let name_match = if args.explicit {
-                    name_lower == q_lower
-                } else {
-                    name_lower.contains(&q_lower)
-                };
-                if name_match {
-                    return true;
-                }
-                if args.with_description {
-                    if args.explicit {
-                        desc_lower == q_lower
-                    } else {
-                        desc_lower.contains(&q_lower)
-                    }
-                } else {
-                    false
-                }
-            })
-        })
-        .collect();
-
-    if filtered.is_empty() {
-        println!("No results found.");
-        return Ok(());
-    }
-
     let mut table = Table::new();
     table.load_preset(NOTHING);
 
-    let header = ["Name", "Version", "Bucket", "Info"]
+    let header = ["Name", "Version", "Bucket", "Binaries", "Info"]
         .into_iter()
         .map(|h| Cell::new(h).add_attribute(Attribute::Bold).fg(Color::Green));
     table.set_header(header);
 
-    for pkg in &filtered {
+    for m in &matches {
+        let pkg = &m.package;
         let name_lower = pkg.name().to_ascii_lowercase();
         let installed_info = installed_map.get(&name_lower);
 
@@ -108,6 +77,12 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
             None => Cell::new(pkg.version()),
         };
 
+        let bins_cell = if m.matched_bins.is_empty() {
+            Cell::new("")
+        } else {
+            Cell::new(m.matched_bins.join(" | ")).add_attribute(Attribute::Dim)
+        };
+
         let info_cell = match installed_info {
             Some((_ver, held)) if *held => Cell::new("held").fg(Color::Yellow),
             Some(_) => Cell::new("installed").fg(Color::Blue),
@@ -118,6 +93,7 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
             name_cell,
             version_cell,
             Cell::new(pkg.bucket()),
+            bins_cell,
             info_cell,
         ]);
     }

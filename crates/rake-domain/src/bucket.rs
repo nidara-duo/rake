@@ -1,13 +1,22 @@
-/// Known official Scoop buckets (`lib/buckets.ps1`).
+/// Known official Scoop buckets (`buckets.json`).
 pub const BUILTIN_BUCKETS: &[(&str, &str)] = &[
     ("main", "https://github.com/ScoopInstaller/Main"),
     ("extras", "https://github.com/ScoopInstaller/Extras"),
-    ("games", "https://github.com/calinou/scoop-games"),
-    ("java", "https://github.com/ScoopInstaller/Java"),
-    ("php", "https://github.com/ScoopInstaller/PHP"),
     ("versions", "https://github.com/ScoopInstaller/Versions"),
+    ("nirsoft", "https://github.com/ScoopInstaller/Nirsoft"),
+    (
+        "sysinternals",
+        "https://github.com/ScoopInstaller/Sysinternals",
+    ),
+    ("php", "https://github.com/ScoopInstaller/PHP"),
+    (
+        "nerd-fonts",
+        "https://github.com/matthewjberger/scoop-nerd-fonts",
+    ),
     (
         "nonportable",
         "https://github.com/ScoopInstaller/Nonportable",
     ),
+    ("java", "https://github.com/ScoopInstaller/Java"),
+    ("games", "https://github.com/ScoopInstaller/Games"),
 ];

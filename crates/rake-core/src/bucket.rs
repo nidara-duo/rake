@@ -58,6 +58,13 @@ impl Bucket {
     pub fn remote_url(&self) -> Option<&str> {
         self.remote_url
             .get_or_init(|| {
+                if let Ok(repo) = git2::Repository::open(&self.path)
+                    && let Ok(remote) = repo.find_remote("origin")
+                    && let Some(url) = remote.url()
+                {
+                    return Some(url.to_owned());
+                }
+
                 let output = std::process::Command::new("git")
                     .arg("remote")
                     .arg("get-url")

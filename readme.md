@@ -11,9 +11,9 @@
 
 </div>
 
-**Rake** is a complete, clean-room implementation of the popular **Scoop** package manager for Windows, written entirely in Rust. 
+**Rake** is a fast, safe companion for the **Scoop** package manager on Windows, written in Rust.
 
-Engineered to be a drop-in, blazing-fast, and lightweight replacement for the original PowerShell-based Scoop, Rake operates independently of the original codebase while remaining **100% compatible** with your existing environment, apps, manifests, and buckets.
+Engineered to accelerate the read-heavy and everyday inspection workflows where PowerShell-based Scoop is slowest, Rake shares your existing Scoop installation paths, configuration, local buckets, and download cache. Package installation and updates stay with `scoop` for now so Rake never risks corrupting app state; experimental lifecycle commands remain in the repository behind `--features experimental-lifecycle`.
 
 ---
 
@@ -30,16 +30,14 @@ Thanks to Rust's native compilation and highly optimized I/O operations, Rake ex
 | `bucket add nonportable` | ~38063.15 ms | **~102.25 ms** | **~372x faster** |
 | `bucket rm nonportable` | ~102.90 ms | **~12.75 ms** | **~8x faster** |
 
-*Note: The* `checkup` *command optimization is currently work-in-progress (Scoop: ~75ms, Rake: ~908ms).*
-
 ---
 
 ## ✨ Features
 
 - **Blazing Fast Performance** — No more waiting for cold PowerShell startup overhead.
-- **Pure Autonomy** — Ships as a single standalone `rake.exe` binary. No heavy PowerShell session is spawned for daily tasks.
-- **Flawless Scoop Compatibility** — Instantly inherits existing Scoop installation paths, configuration, local buckets, and downloaded cache.
-- **Elegant Decoupling** — Package management logic stays inside the core engine, and Rake manages its own binary through the same infrastructure. PowerShell is used only where manifests require it: `pre_install`, `install` and `post_install` scripts are authored in PowerShell and run through it.
+- **Pure Autonomy** — Ships as a single standalone `rake.exe` binary. No PowerShell session is spawned for default commands (`checkup` falls back to PowerShell only when Win32/registry checks cannot answer).
+- **Safe Scoop Companion** — Instantly inherits existing Scoop installation paths, configuration, local buckets, and downloaded cache. Mutating package lifecycle commands are disabled by default (available only behind `--features experimental-lifecycle`) so you can safely use `scoop` for installs/updates and `rake` for everything fast.
+- **Download-Size Preview** — Check remote download sizes and cache status with `rake info -s <app>` (or `rake info -v <app>`) before installing with Scoop.
 - **Secure by Default** — Strict SHA-256 validation for all remote assets and internal releases.
 
 ---
@@ -118,35 +116,25 @@ rake self update  --local target\release\rake.exe
 ```
 
 🛠️ Available Commands
-Rake ships with a comprehensive set of CLI commands, fully mirroring the Scoop workflow:
+Rake ships with a focused set of safe CLI commands by default:
 
 ```Plaintext
 Commands:
-  alias       Manage scoop aliases
-  bucket      Manage buckets
+  bucket      Manage buckets (add, list, known, remove/rm)
   cache       Manage download cache
   cat         Show content of specified manifest
   checkup     Check for potential problems
-  cleanup     Remove old versions of packages
-  config      Get or set configuration values
-  download    Download packages to cache
-  export      Export installed apps, buckets and configs in JSON format
-  hold        Hold package(s) to disable changes
   home        Browse the homepage of a package
-  import      Import apps, buckets and configs from a Scoopfile in JSON format
-  info        Show package(s) basic information
-  install     Install an app
+  info        Show package(s) basic information (and download/cache size with -s/-v)
   list        List installed apps
-  reset       Reset an app to resolve conflicts
-  search      Search available packages
+  search      Search available packages (regex & binary matching)
   self        Manage Rake itself (install, update, uninstall)
-  shim        Manipulate Scoop shims
+  settings    Get, set or reset user preferences
   status      Show status and check for new app versions
-  unhold      Unhold package(s) to enable changes
-  uninstall   Uninstall an app
-  update      Update installed packages to latest versions
   which       Locate a shim/executable
 ```
+
+Package lifecycle and experimental commands (`install`, `update`, `uninstall`, `download`, `reset`, `cleanup`, `hold`, `unhold`, `shim`, `config`, `alias`, `export`, `import`, plus `bucket hold`/`unhold`) remain in the tree behind `--features experimental-lifecycle`. Use `scoop` for installing and updating apps in daily use.
 
 🤝 Contributing
 Contributions are welcome! Please read our `CONTRIBUTING.md` guide **before opening a Pull Request**.

@@ -530,10 +530,16 @@ pub fn find_synced_by_names(session: &Session, names: &[&str]) -> Result<Vec<Pac
     let buckets = crate::operations::bucket::bucket_list(session)?;
     let mut found = Vec::new();
 
-    for name in names {
+    for spec in names {
+        let (bucket_filter, app_name, _) = rake_domain::package::parse_app_spec(spec);
         for bucket in &buckets {
-            if let Some(manifest) = bucket.load_manifest(name) {
-                let ident = PackageIdent::new(bucket.name().to_owned(), (*name).to_owned());
+            if let Some(target_bucket) = bucket_filter
+                && !bucket.name().eq_ignore_ascii_case(target_bucket)
+            {
+                continue;
+            }
+            if let Some(manifest) = bucket.load_manifest(app_name) {
+                let ident = PackageIdent::new(bucket.name().to_owned(), app_name.to_owned());
                 found.push(Package::new(
                     ident,
                     manifest,
@@ -551,11 +557,17 @@ pub fn find_synced_by_names(session: &Session, names: &[&str]) -> Result<Vec<Pac
 pub fn find_all_synced_by_name(session: &Session, name: &str) -> Result<Vec<Package>> {
     let _guard = session.read_lock()?;
     let buckets = crate::operations::bucket::bucket_list(session)?;
+    let (bucket_filter, app_name, _) = rake_domain::package::parse_app_spec(name);
     let mut found = Vec::new();
 
     for bucket in &buckets {
-        if let Some(manifest) = bucket.load_manifest(name) {
-            let ident = PackageIdent::new(bucket.name().to_owned(), name.to_owned());
+        if let Some(target_bucket) = bucket_filter
+            && !bucket.name().eq_ignore_ascii_case(target_bucket)
+        {
+            continue;
+        }
+        if let Some(manifest) = bucket.load_manifest(app_name) {
+            let ident = PackageIdent::new(bucket.name().to_owned(), app_name.to_owned());
             found.push(Package::new(
                 ident,
                 manifest,
@@ -566,6 +578,254 @@ pub fn find_all_synced_by_name(session: &Session, name: &str) -> Result<Vec<Pack
     }
 
     Ok(found)
+}
+
+/// Locate the manifest file path for a Scoop package specifier (`"git"`, `"extras/vscode"`).
+///
+/// Honours flat, standard (`bucket/<name>.json`), and categorized (`bucket/a/<name>.json`)
+/// bucket layouts via [`Bucket::path_of_manifest`].
+pub fn find_manifest_path(session: &Session, spec: &str) -> Result<Option<std::path::PathBuf>> {
+    let _guard = session.read_lock()?;
+    let buckets = crate::operations::bucket::bucket_list(session)?;
+    let (bucket_filter, app_name, _) = rake_domain::package::parse_app_spec(spec);
+
+    for bucket in &buckets {
+        if let Some(target_bucket) = bucket_filter
+            && !bucket.name().eq_ignore_ascii_case(target_bucket)
+        {
+            continue;
+        }
+        if let Some(path) = bucket.path_of_manifest(app_name) {
+            return Ok(Some(path));
+        }
+    }
+
+    Ok(None)
+}
+
+/// One search result from [`search_synced`], carrying any binary names that matched
+/// when the package name itself did not.
+#[derive(Debug, Clone)]
+pub struct SearchMatch {
+    pub package: Package,
+    pub matched_bins: Vec<String>,
+}
+
+enum QueryMatcher {
+    Exact(String),
+    Regex(regex::Regex),
+}
+
+impl QueryMatcher {
+    fn is_match(&self, text: &str) -> bool {
+        match self {
+            QueryMatcher::Exact(q) => text.eq_ignore_ascii_case(q),
+            QueryMatcher::Regex(re) => re.is_match(text),
+        }
+    }
+
+    fn prefilter_content(&self, content: &str) -> bool {
+        match self {
+            QueryMatcher::Exact(q) => content.to_ascii_lowercase().contains(q.as_str()),
+            QueryMatcher::Regex(re) => re.is_match(content),
+        }
+    }
+}
+
+fn compile_matchers(queries: &[String], explicit: bool) -> Result<Vec<QueryMatcher>> {
+    queries
+        .iter()
+        .map(|q| {
+            if explicit {
+                Ok(QueryMatcher::Exact(q.to_ascii_lowercase()))
+            } else {
+                regex::RegexBuilder::new(q)
+                    .case_insensitive(true)
+                    .build()
+                    .map(QueryMatcher::Regex)
+                    .map_err(|e| crate::Error::Custom(format!("invalid regex '{q}': {e}")))
+            }
+        })
+        .collect()
+}
+
+fn collect_matched_bins(manifest: &Manifest, matchers: &[QueryMatcher]) -> Vec<String> {
+    let mut matched = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    let mut check_bin_spec =
+        |bin: &rake_domain::one_or_many::OneOrMany<rake_domain::one_or_many::OneOrMany<String>>| {
+            for item in bin.iter() {
+                let parts: Vec<&String> = item.iter().collect();
+                let Some(first) = parts.first() else {
+                    continue;
+                };
+                let leaf = std::path::Path::new(first.as_str())
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(first.as_str());
+                let stem = std::path::Path::new(leaf)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(leaf);
+                let alias = parts.get(1).map(|s| s.as_str());
+
+                let exe_matches = matchers.iter().any(|m| m.is_match(stem));
+                let alias_matches = alias.is_some_and(|a| matchers.iter().any(|m| m.is_match(a)));
+
+                if exe_matches && seen.insert(leaf.to_ascii_lowercase()) {
+                    matched.push(leaf.to_owned());
+                } else if alias_matches
+                    && let Some(a) = alias
+                    && seen.insert(a.to_ascii_lowercase())
+                {
+                    matched.push(a.to_owned());
+                }
+            }
+        };
+
+    if let Some(ref bin) = manifest.bin {
+        check_bin_spec(bin);
+    }
+    if let Some(ref arch_map) = manifest.architecture {
+        for spec in [&arch_map.amd64, &arch_map.ia32, &arch_map.aarch64]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(ref bin) = spec.bin {
+                check_bin_spec(bin);
+            }
+        }
+    }
+
+    matched
+}
+
+/// Search synced bucket manifests by name, binary name/alias, and optionally description.
+///
+/// Uses case-insensitive regular expressions unless `explicit` is true, and skips
+/// JSON parsing when a non-name-matching manifest's raw text cannot match any query.
+pub fn search_synced(
+    session: &Session,
+    queries: &[String],
+    explicit: bool,
+    with_description: bool,
+) -> Result<Vec<SearchMatch>> {
+    let _guard = session.read_lock()?;
+    let matchers = compile_matchers(queries, explicit)?;
+
+    let buckets_dir = session
+        .config()
+        .root_path
+        .as_ref()
+        .map(|p| p.join("buckets"));
+
+    let buckets_dir = match buckets_dir {
+        Some(p) if p.exists() => p,
+        _ => return Ok(vec![]),
+    };
+
+    let buckets: Vec<_> = std::fs::read_dir(&buckets_dir)
+        .map_err(crate::Error::Io)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_dir())
+        .collect();
+
+    let mut matches: Vec<SearchMatch> = buckets
+        .into_par_iter()
+        .flat_map(|entry| {
+            let bucket_name = entry.file_name().to_string_lossy().to_string();
+            let bucket = match Bucket::from(&entry.path()) {
+                Ok(b) => b,
+                Err(_) => return Vec::new(),
+            };
+
+            let manifest_paths = bucket.manifest_paths();
+
+            manifest_paths
+                .into_iter()
+                .filter_map(|manifest_path| {
+                    let file_stem = manifest_path
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .unwrap_or_default();
+
+                    let name_matched =
+                        matchers.is_empty() || matchers.iter().any(|m| m.is_match(&file_stem));
+
+                    let content = match crate::infra::json::read_to_string(&manifest_path) {
+                        Ok(c) => c,
+                        Err(_) => return None,
+                    };
+
+                    if !name_matched && !matchers.iter().any(|m| m.prefilter_content(&content)) {
+                        return None;
+                    }
+
+                    let manifest = serde_json::from_str::<Manifest>(&content).ok()?;
+
+                    if matchers.is_empty() {
+                        let ident = PackageIdent::new(bucket_name.clone(), file_stem);
+                        return Some(SearchMatch {
+                            package: Package::new(
+                                ident,
+                                manifest,
+                                Some(PackageSource::Bucket(bucket_name.clone())),
+                                PackageStatus::NotInstalled,
+                            ),
+                            matched_bins: Vec::new(),
+                        });
+                    }
+
+                    if name_matched {
+                        let ident = PackageIdent::new(bucket_name.clone(), file_stem);
+                        return Some(SearchMatch {
+                            package: Package::new(
+                                ident,
+                                manifest,
+                                Some(PackageSource::Bucket(bucket_name.clone())),
+                                PackageStatus::NotInstalled,
+                            ),
+                            matched_bins: Vec::new(),
+                        });
+                    }
+
+                    let matched_bins = collect_matched_bins(&manifest, &matchers);
+                    let desc_matched = with_description
+                        && manifest
+                            .description
+                            .as_deref()
+                            .is_some_and(|desc| matchers.iter().any(|m| m.is_match(desc)));
+
+                    if matched_bins.is_empty() && !desc_matched {
+                        return None;
+                    }
+
+                    let ident = PackageIdent::new(bucket_name.clone(), file_stem);
+                    Some(SearchMatch {
+                        package: Package::new(
+                            ident,
+                            manifest,
+                            Some(PackageSource::Bucket(bucket_name.clone())),
+                            PackageStatus::NotInstalled,
+                        ),
+                        matched_bins,
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+
+    matches.sort_by(|a, b| {
+        a.package.bucket().cmp(b.package.bucket()).then_with(|| {
+            a.package
+                .name()
+                .to_ascii_lowercase()
+                .cmp(&b.package.name().to_ascii_lowercase())
+        })
+    });
+
+    Ok(matches)
 }
 
 #[cfg(test)]
@@ -1111,5 +1371,98 @@ mod tests {
         let candidate = candidates.get("demo").expect("candidate must be found");
         assert_eq!(candidate.bucket(), "main");
         assert_eq!(candidate.version(), "1.2.0");
+    }
+
+    #[test]
+    fn find_synced_and_manifest_path_honour_bucket_qualifier() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let buckets_dir = root.join("buckets");
+        std::fs::create_dir_all(buckets_dir.join("extras").join("bucket")).unwrap();
+        std::fs::create_dir_all(buckets_dir.join("main").join("bucket").join("d")).unwrap();
+
+        std::fs::write(
+            buckets_dir.join("extras").join("bucket").join("demo.json"),
+            r#"{"version":"2.0.0"}"#,
+        )
+        .unwrap();
+        let categorized = buckets_dir
+            .join("main")
+            .join("bucket")
+            .join("d")
+            .join("demo.json");
+        std::fs::write(&categorized, r#"{"version":"1.0.0"}"#).unwrap();
+
+        let session = make_session(root);
+
+        let by_name = find_synced_by_names(&session, &["main/demo"]).unwrap();
+        assert_eq!(by_name.len(), 1);
+        assert_eq!(by_name[0].bucket(), "main");
+        assert_eq!(by_name[0].name(), "demo");
+        assert_eq!(by_name[0].version(), "1.0.0");
+
+        let all_main = find_all_synced_by_name(&session, "main/demo").unwrap();
+        assert_eq!(all_main.len(), 1);
+        assert_eq!(all_main[0].bucket(), "main");
+
+        let found_path = find_manifest_path(&session, "main/demo").unwrap().unwrap();
+        assert_eq!(found_path, categorized);
+    }
+
+    #[test]
+    fn search_synced_supports_regex_bin_arch_bin_explicit_and_description() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let bucket_dir = root.join("buckets").join("main").join("bucket");
+        std::fs::create_dir_all(&bucket_dir).unwrap();
+
+        std::fs::write(
+            bucket_dir.join("ripgrep.json"),
+            r#"{"version":"14.1.0","description":"Fast line search tool","bin":"rg.exe"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            bucket_dir.join("fd.json"),
+            r#"{"version":"10.2.0","description":"Find entries","architecture":{"64bit":{"bin":[["bin/fd.exe","fdfind"]]}}}"#,
+        )
+        .unwrap();
+
+        let session = make_session(root);
+
+        // Regex search by name
+        let by_regex = search_synced(&session, &["^rip.*".to_owned()], false, false).unwrap();
+        assert_eq!(by_regex.len(), 1);
+        assert_eq!(by_regex[0].package.name(), "ripgrep");
+        assert!(by_regex[0].matched_bins.is_empty());
+
+        // Search by bin name
+        let by_bin = search_synced(&session, &["rg".to_owned()], false, false).unwrap();
+        assert_eq!(by_bin.len(), 1);
+        assert_eq!(by_bin[0].package.name(), "ripgrep");
+        assert_eq!(by_bin[0].matched_bins, vec!["rg.exe".to_owned()]);
+
+        // Search by arch-specific bin alias
+        let by_arch_bin = search_synced(&session, &["fdfind".to_owned()], false, false).unwrap();
+        assert_eq!(by_arch_bin.len(), 1);
+        assert_eq!(by_arch_bin[0].package.name(), "fd");
+        assert_eq!(by_arch_bin[0].matched_bins, vec!["fdfind".to_owned()]);
+
+        // Explicit exact match does not match substring
+        let explicit_miss = search_synced(&session, &["rip".to_owned()], true, false).unwrap();
+        assert!(explicit_miss.is_empty());
+        let explicit_hit = search_synced(&session, &["ripgrep".to_owned()], true, false).unwrap();
+        assert_eq!(explicit_hit.len(), 1);
+
+        // Description search
+        let by_desc = search_synced(&session, &["line search".to_owned()], false, true).unwrap();
+        assert_eq!(by_desc.len(), 1);
+        assert_eq!(by_desc[0].package.name(), "ripgrep");
+
+        // Invalid regex returns error
+        assert!(search_synced(&session, &["[invalid".to_owned()], false, false).is_err());
+
+        // Empty query returns all
+        let all = search_synced(&session, &[], false, false).unwrap();
+        assert_eq!(all.len(), 2);
     }
 }

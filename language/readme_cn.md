@@ -11,9 +11,9 @@
 
 </div>
 
-**Rake** 是一款完全以 Rust 语言从零实现的 Windows 包管理器，兼容流行的 **Scoop** 包管理器。
+**Rake** 是一款使用 Rust 编写的 Windows **Scoop** 快速、安全伴侣工具。
 
-作为原始 PowerShell 版 Scoop 的即插即用替代品，Rake 拥有极快的速度和轻量级的体积，完全独立于原始代码库，同时保持 **100% 兼容** 现有的环境、应用、清单（manifest）和软件源（bucket）。
+Rake 专注于加速 PowerShell 版 Scoop 最慢的只读查询、搜索、状态检查、包体积预览、软件源与缓存管理等工作流，直接共享现有的 Scoop 安装路径、配置、本地软件源和下载缓存。应用的安装和更新暂时继续由 `scoop` 负责，以避免破坏现有应用状态；实验性的生命周期命令保留在代码仓库中（需通过 `--features experimental-lifecycle` 启用）。
 
 ---
 
@@ -30,16 +30,14 @@
 | `bucket add nonportable` | ~38063.15 ms | **~102.25 ms** | **~372 倍** |
 | `bucket rm nonportable` | ~102.90 ms | **~12.75 ms** | **~8 倍** |
 
-*注意：* `checkup` *命令的优化尚在开发中（Scoop：~75ms，Rake：~908ms）。*
-
 ---
 
 ## ✨ 功能特性
 
 - **极速性能** — 告别冷启动 PowerShell 的漫长等待。
-- **纯自主运行** — 仅需单个独立的 `rake.exe` 二进制文件，日常任务无需启动庞大的 PowerShell 会话。
-- **无缝兼容 Scoop** — 开箱即用，自动继承现有 Scoop 的安装路径、配置、本地软件源和下载缓存。
-- **优雅解耦** — 包管理逻辑位于核心引擎中，而自更新和复杂安装操作则通过轻量级的引导机制完成，互不干扰。
+- **纯自主运行** — 仅需单个独立的 `rake.exe` 二进制文件，默认命令无需启动 PowerShell（`checkup` 仅在 Win32/注册表查询无法判定时回退至 PowerShell）。
+- **安全的 Scoop 伴侣** — 开箱即用，自动继承现有 Scoop 的安装路径、配置、本地软件源和下载缓存。变更应用状态的生命周期命令默认禁用（可通过 `--features experimental-lifecycle` 启用），可放心与 `scoop` 配合使用。
+- **下载体积预览** — 通过 `rake info -s <app>`（或 `rake info -v <app>`）在用 Scoop 安装前先查看远程下载大小与本地缓存状态。
 - **默认安全** — 对所有远程资源和内部发布版本实施严格的 SHA-256 校验。
 
 ---
@@ -101,35 +99,25 @@ rake self update
 
 ## 🛠️ 可用命令
 
-Rake 提供了一套完整的 CLI 命令，完全覆盖 Scoop 的所有工作流程：
+Rake 默认提供一组精简、安全的 CLI 命令：
 
 ```plaintext
 Commands:
-  alias       管理 Scoop 别名
-  bucket      管理软件源（bucket）
+  bucket      管理软件源（add, list, known, remove/rm）
   cache       管理下载缓存
   cat         查看指定清单内容
   checkup     检查潜在问题
-  cleanup     清理包的旧版本
-  config      获取或设置配置值
-  download    将包下载到缓存
-  export      以 JSON 格式导出已安装的应用、软件源和配置
-  hold        锁定包以禁止更改
   home        打开包的主页
-  import      从 JSON 格式的 Scoopfile 导入应用、软件源和配置
-  info        查看包的基本信息
-  install     安装应用
+  info        查看包信息（使用 -s/-v 查看下载与缓存大小）
   list        列出已安装的应用
-  reset       重置应用以解决冲突
-  search      搜索可用包
+  search      搜索可用包（支持正则与二进制名匹配）
   self        管理 Rake 自身（安装、更新、卸载）
-  shim        操作 Scoop 的 shim
+  settings    获取、设置或重置用户偏好
   status      查看状态并检查应用的新版本
-  unhold      解锁包以允许更改
-  uninstall   卸载应用
-  update      将已安装的包更新到最新版本
   which       定位 shim 或可执行文件
 ```
+
+实验性生命周期命令和占位命令（`install`、`update`、`uninstall`、`download`、`reset`、`cleanup`、`hold`、`unhold`、`shim`、`config`、`alias`、`export`、`import` 及 `bucket hold`/`unhold`）保留在源码树中，需通过 `--features experimental-lifecycle` 启用。日常安装和更新请继续使用 `scoop`。
 
 ---
 

@@ -97,7 +97,38 @@ pub struct Args {
     held: bool,
 }
 
+enum NameFilter {
+    All,
+    Exact(String),
+    Regex(regex::Regex),
+}
+
+impl NameFilter {
+    fn new(query: Option<&str>, explicit: bool) -> Result<Self> {
+        let Some(q) = query else {
+            return Ok(Self::All);
+        };
+        if explicit {
+            return Ok(Self::Exact(q.to_owned()));
+        }
+        regex::RegexBuilder::new(q)
+            .case_insensitive(true)
+            .build()
+            .map(Self::Regex)
+            .map_err(|e| anyhow::anyhow!("invalid regex '{q}': {e}"))
+    }
+
+    fn matches(&self, name: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Exact(q) => name.eq_ignore_ascii_case(q),
+            Self::Regex(re) => re.is_match(name),
+        }
+    }
+}
+
 pub fn execute(args: Args, session: &Session) -> Result<()> {
+    let filter = NameFilter::new(args.query.as_deref(), args.explicit)?;
     let packages = query::query_installed(session)?;
     let latest_versions = query::latest_versions_for_installed(session, &packages)?;
     let held_buckets: HashSet<String> = rake_core::operations::bucket::bucket_held_names(session)?
@@ -107,19 +138,7 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
     let mut filtered: Vec<_> = packages
         .into_iter()
         .filter(|p| matches!(p.status, PackageStatus::Installed(_)))
-        .filter(|p| {
-            if let Some(ref q) = args.query {
-                if args.explicit {
-                    p.name().eq_ignore_ascii_case(q)
-                } else {
-                    p.name()
-                        .to_ascii_lowercase()
-                        .contains(&q.to_ascii_lowercase())
-                }
-            } else {
-                true
-            }
-        })
+        .filter(|p| filter.matches(p.name()))
         .collect();
 
     filtered.sort_by(|a, b| a.name().cmp(b.name()));
@@ -280,5 +299,19 @@ mod tests {
             row.outdated,
             "held is a label, not a reason to hide the update"
         );
+    }
+
+    #[test]
+    fn name_filter_supports_regex_and_explicit_matching() {
+        let re = NameFilter::new(Some("^gi.*"), false).unwrap();
+        assert!(re.matches("git"));
+        assert!(re.matches("GitHub-CLI"));
+        assert!(!re.matches("ripgrep"));
+
+        let exact = NameFilter::new(Some("git"), true).unwrap();
+        assert!(exact.matches("Git"));
+        assert!(!exact.matches("git-lfs"));
+
+        assert!(NameFilter::new(Some("[invalid"), false).is_err());
     }
 }

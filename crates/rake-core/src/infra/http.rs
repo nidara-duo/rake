@@ -31,6 +31,110 @@ pub struct ReqwestClient {
     inner: reqwest::Client,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ProxyMode {
+    SystemDefault,
+    Disabled,
+    Explicit(String),
+}
+
+/// Parse Scoop's `proxy` config string (`[username:password@]host:port`, `"default"`,
+/// `"none"`, `"currentuser@..."`, or a full URL with scheme).
+fn parse_scoop_proxy(raw: Option<&str>) -> ProxyMode {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return ProxyMode::SystemDefault;
+    };
+
+    if trimmed.eq_ignore_ascii_case("default") {
+        return ProxyMode::SystemDefault;
+    }
+    if trimmed.eq_ignore_ascii_case("none") {
+        return ProxyMode::Disabled;
+    }
+
+    // Already carries an explicit URL scheme (`http://`, `https://`, `socks5://`, ...).
+    if trimmed.contains("://") {
+        return ProxyMode::Explicit(trimmed.to_owned());
+    }
+
+    // Split optional `[credentials@]address` at the last unescaped `@`.
+    let (credentials, address) = match split_last_unescaped_at(trimmed) {
+        Some((creds, addr)) => (Some(creds), addr),
+        None => (None, trimmed),
+    };
+
+    if address.eq_ignore_ascii_case("default") {
+        return ProxyMode::SystemDefault;
+    }
+    if address.eq_ignore_ascii_case("none") {
+        return ProxyMode::Disabled;
+    }
+
+    match credentials {
+        None => ProxyMode::Explicit(format!("http://{address}")),
+        Some(creds) if creds.eq_ignore_ascii_case("currentuser") => {
+            // reqwest has no SSPI/NTLM current-user proxy credentials; keep the address usable.
+            ProxyMode::Explicit(format!("http://{address}"))
+        }
+        Some(creds) => {
+            let (user, pass) = match split_first_unescaped_colon(creds) {
+                Some((u, p)) => (u, Some(p)),
+                None => (creds, None),
+            };
+            let enc_user = encode_proxy_credential(&unescape_scoop_proxy_part(user));
+            let auth = match pass {
+                Some(p) => format!(
+                    "{enc_user}:{}",
+                    encode_proxy_credential(&unescape_scoop_proxy_part(p))
+                ),
+                None => enc_user,
+            };
+            ProxyMode::Explicit(format!("http://{auth}@{address}"))
+        }
+    }
+}
+
+fn split_last_unescaped_at(input: &str) -> Option<(&str, &str)> {
+    let bytes = input.as_bytes();
+    for i in (0..bytes.len()).rev() {
+        if bytes[i] == b'@' && (i == 0 || bytes[i - 1] != b'\\') {
+            return Some((&input[..i], &input[i + 1..]));
+        }
+    }
+    None
+}
+
+fn split_first_unescaped_colon(input: &str) -> Option<(&str, &str)> {
+    let bytes = input.as_bytes();
+    for i in 0..bytes.len() {
+        if bytes[i] == b':' && (i == 0 || bytes[i - 1] != b'\\') {
+            return Some((&input[..i], &input[i + 1..]));
+        }
+    }
+    None
+}
+
+fn unescape_scoop_proxy_part(part: &str) -> String {
+    part.replace(r"\@", "@").replace(r"\:", ":")
+}
+
+fn encode_proxy_credential(part: &str) -> String {
+    let mut out = String::with_capacity(part.len());
+    for b in part.bytes() {
+        match b {
+            b'%' => out.push_str("%25"),
+            b'@' => out.push_str("%40"),
+            b':' => out.push_str("%3A"),
+            b'/' => out.push_str("%2F"),
+            b'?' => out.push_str("%3F"),
+            b'#' => out.push_str("%23"),
+            b' ' => out.push_str("%20"),
+            _ => out.push(b as char),
+        }
+    }
+    out
+}
+
 impl ReqwestClient {
     pub fn new(proxy: Option<&str>, user_agent: Option<&str>) -> Result<Self> {
         let mut builder = reqwest::Client::builder()
@@ -41,10 +145,16 @@ impl ReqwestClient {
             builder = builder.user_agent(ua);
         }
 
-        if let Some(proxy_url) = proxy {
-            let p = reqwest::Proxy::all(proxy_url)
-                .map_err(|e| crate::Error::HttpConfig(e.to_string()))?;
-            builder = builder.proxy(p);
+        match parse_scoop_proxy(proxy) {
+            ProxyMode::SystemDefault => {}
+            ProxyMode::Disabled => {
+                builder = builder.no_proxy();
+            }
+            ProxyMode::Explicit(proxy_url) => {
+                let p = reqwest::Proxy::all(&proxy_url)
+                    .map_err(|e| crate::Error::HttpConfig(e.to_string()))?;
+                builder = builder.proxy(p);
+            }
         }
 
         let inner = builder
@@ -375,5 +485,52 @@ mod tests {
             Some(5),
             "the GET fallback must recover the size when HEAD is refused"
         );
+    }
+
+    #[test]
+    fn parse_scoop_proxy_handles_all_scoop_spellings() {
+        assert_eq!(parse_scoop_proxy(None), ProxyMode::SystemDefault);
+        assert_eq!(parse_scoop_proxy(Some("")), ProxyMode::SystemDefault);
+        assert_eq!(parse_scoop_proxy(Some("default")), ProxyMode::SystemDefault);
+        assert_eq!(parse_scoop_proxy(Some("DEFAULT")), ProxyMode::SystemDefault);
+        assert_eq!(parse_scoop_proxy(Some("none")), ProxyMode::Disabled);
+        assert_eq!(parse_scoop_proxy(Some("NONE")), ProxyMode::Disabled);
+        assert_eq!(
+            parse_scoop_proxy(Some("127.0.0.1:7890")),
+            ProxyMode::Explicit("http://127.0.0.1:7890".to_owned())
+        );
+        assert_eq!(
+            parse_scoop_proxy(Some("http://127.0.0.1:7890")),
+            ProxyMode::Explicit("http://127.0.0.1:7890".to_owned())
+        );
+        assert_eq!(
+            parse_scoop_proxy(Some("socks5://127.0.0.1:1080")),
+            ProxyMode::Explicit("socks5://127.0.0.1:1080".to_owned())
+        );
+        assert_eq!(
+            parse_scoop_proxy(Some("user:pass@proxy:8080")),
+            ProxyMode::Explicit("http://user:pass@proxy:8080".to_owned())
+        );
+        assert_eq!(
+            parse_scoop_proxy(Some(r"user:p\@ss\:1@proxy:8080")),
+            ProxyMode::Explicit("http://user:p%40ss%3A1@proxy:8080".to_owned())
+        );
+        assert_eq!(
+            parse_scoop_proxy(Some("currentuser@default")),
+            ProxyMode::SystemDefault
+        );
+        assert_eq!(
+            parse_scoop_proxy(Some("currentuser@none")),
+            ProxyMode::Disabled
+        );
+        assert_eq!(
+            parse_scoop_proxy(Some("currentuser@proxy:8080")),
+            ProxyMode::Explicit("http://proxy:8080".to_owned())
+        );
+
+        // Smoke-check ReqwestClient accepts every Scoop spelling without failing.
+        assert!(ReqwestClient::new(Some("none"), None).is_ok());
+        assert!(ReqwestClient::new(Some("default"), None).is_ok());
+        assert!(ReqwestClient::new(Some("127.0.0.1:7890"), None).is_ok());
     }
 }

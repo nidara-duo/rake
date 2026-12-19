@@ -66,20 +66,22 @@ impl CheckupItem {
 pub fn run_checkup(session: &Session, verbose: bool) -> Result<CheckupReport> {
     let installed = query::query_installed_inner(session).unwrap_or_default();
 
+    let use_external_7zip = session.config().use_external_7zip == Some(true);
+
     let mut items = vec![
         check_main_bucket(session)?,
-        check_helper_installed(&installed, &["7zip"], "7-Zip", "rake install 7zip"),
+        check_7zip(&installed, use_external_7zip),
         check_helper_installed(
             &installed,
             &["innounp", "innounp-unicode"],
             "Inno Setup Unpacker",
-            "rake install innounp",
+            "scoop install innounp",
         ),
         check_helper_installed(
             &installed,
             &["dark", "wixtoolset"],
             "Dark (WiX Toolset)",
-            "rake install dark",
+            "scoop install dark",
         ),
         check_filesystem(session)?,
         check_long_paths(),
@@ -114,6 +116,13 @@ fn main_bucket_item(bucket_names: &[&str]) -> CheckupItem {
             Some("rake bucket add main"),
         )
     }
+}
+
+fn check_7zip(installed: &[Package], use_external_7zip: bool) -> CheckupItem {
+    if use_external_7zip {
+        return CheckupItem::ok("7-Zip installation");
+    }
+    check_helper_installed(installed, &["7zip"], "7-Zip", "scoop install 7zip")
 }
 
 fn check_helper_installed(
@@ -398,5 +407,16 @@ mod tests {
         let item = main_bucket_item(&["extras", "versions"]);
         assert_eq!(item.severity, CheckupSeverity::Warning);
         assert_eq!(item.help.as_deref(), Some("rake bucket add main"));
+    }
+
+    #[test]
+    fn external_7zip_config_satisfies_7zip_check() {
+        let item = check_7zip(&[], true);
+        assert_eq!(item.severity, CheckupSeverity::Info);
+        assert!(item.help.is_none());
+
+        let missing = check_7zip(&[], false);
+        assert_eq!(missing.severity, CheckupSeverity::Warning);
+        assert_eq!(missing.help.as_deref(), Some("scoop install 7zip"));
     }
 }

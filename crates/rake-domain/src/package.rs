@@ -2,6 +2,26 @@ use serde::{Deserialize, Serialize};
 
 use crate::manifest::Manifest;
 
+/// Parse a Scoop package specifier (`"git"`, `"extras/vscode"`, `"main/git@2.45.0"`).
+///
+/// Returns `(bucket, app_name, version)`. Empty segments after `@` or before/after `/`
+/// are treated as absent so callers never look up an empty bucket or version.
+pub fn parse_app_spec(raw: &str) -> (Option<&str>, &str, Option<&str>) {
+    let (app_part, version) = match raw.split_once('@') {
+        Some((app, ver)) => (app, (!ver.is_empty()).then_some(ver)),
+        None => (raw, None),
+    };
+
+    if let Some((bucket, name)) = app_part.split_once('/')
+        && !bucket.is_empty()
+        && !name.is_empty()
+    {
+        return (Some(bucket), name, version);
+    }
+
+    (None, app_part, version)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PackageIdent {
     pub bucket: String,
@@ -325,6 +345,23 @@ mod tests {
         let ident = PackageIdent::new("main", "git");
         assert_eq!(ident.as_str(), "main/git");
         assert_eq!(ident.to_string(), "main/git");
+    }
+
+    #[test]
+    fn parse_app_spec_handles_all_scoop_forms() {
+        assert_eq!(parse_app_spec("git"), (None, "git", None));
+        assert_eq!(
+            parse_app_spec("extras/vscode"),
+            (Some("extras"), "vscode", None)
+        );
+        assert_eq!(parse_app_spec("git@2.45.0"), (None, "git", Some("2.45.0")));
+        assert_eq!(
+            parse_app_spec("main/git@2.45.0"),
+            (Some("main"), "git", Some("2.45.0"))
+        );
+        assert_eq!(parse_app_spec("git@"), (None, "git", None));
+        assert_eq!(parse_app_spec("main/"), (None, "main/", None));
+        assert_eq!(parse_app_spec("/git"), (None, "/git", None));
     }
 
     fn manifest() -> Manifest {

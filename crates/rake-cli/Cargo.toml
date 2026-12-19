@@ -6,6 +6,10 @@ license.workspace = true
 repository.workspace = true
 description = "Rake CLI binary"
 
+[features]
+default = []
+experimental-lifecycle = ["dep:indicatif"]
+
 [dependencies]
 rake-core = { path = "../rake-core" }
 rake-domain = { path = "../rake-domain" }
@@ -14,7 +18,8 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 comfy-table = "7"
 crossterm.workspace = true
-indicatif.workspace = true
+indicatif = { workspace = true, optional = true }
+regex.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 tokio = { workspace = true, features = ["rt", "macros", "time"] }
 tracing.workspace = true
@@ -22,6 +27,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [build-dependencies]
 winres = "0.1"
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"

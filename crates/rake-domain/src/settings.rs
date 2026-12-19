@@ -32,11 +32,16 @@ pub const DEFAULT_HIDE_OFFLINE_NOTE: bool = false;
 /// progress display instead, with `-v` still available for one run.
 pub const DEFAULT_VERBOSE_BY_DEFAULT: bool = true;
 
+/// `info.show_size_by_default` — whether `rake info` fetches remote download sizes and
+/// inspects the local cache without `-s` / `-v`.
+pub const DEFAULT_INFO_SHOW_SIZE_BY_DEFAULT: bool = false;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
     pub status: StatusSettings,
     pub update: UpdateSettings,
+    pub info: InfoSettings,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -78,6 +83,21 @@ impl Default for UpdateSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct InfoSettings {
+    /// Fetch remote download size and cache status on `rake info` without `-s`.
+    pub show_size_by_default: bool,
+}
+
+impl Default for InfoSettings {
+    fn default() -> Self {
+        Self {
+            show_size_by_default: DEFAULT_INFO_SHOW_SIZE_BY_DEFAULT,
+        }
+    }
+}
+
 impl Settings {
     /// Every settable key with its current value and default, for `rake settings`.
     ///
@@ -103,15 +123,22 @@ impl Settings {
                 render_bool(DEFAULT_VERBOSE_BY_DEFAULT),
                 self.update.verbose_by_default != DEFAULT_VERBOSE_BY_DEFAULT,
             ),
+            (
+                "info.show_size_by_default",
+                render_bool(self.info.show_size_by_default),
+                render_bool(DEFAULT_INFO_SHOW_SIZE_BY_DEFAULT),
+                self.info.show_size_by_default != DEFAULT_INFO_SHOW_SIZE_BY_DEFAULT,
+            ),
         ]
     }
 
     /// Dotted keys, for error messages and completion.
-    pub fn keys() -> [&'static str; 3] {
+    pub fn keys() -> [&'static str; 4] {
         [
             "status.offline_by_default",
             "status.hide_offline_note",
             "update.verbose_by_default",
+            "info.show_size_by_default",
         ]
     }
 
@@ -121,6 +148,7 @@ impl Settings {
             "status.offline_by_default" => Some(render_bool(self.status.offline_by_default)),
             "status.hide_offline_note" => Some(render_bool(self.status.hide_offline_note)),
             "update.verbose_by_default" => Some(render_bool(self.update.verbose_by_default)),
+            "info.show_size_by_default" => Some(render_bool(self.info.show_size_by_default)),
             _ => None,
         }
     }
@@ -135,6 +163,7 @@ impl Settings {
             "status.offline_by_default" => self.status.offline_by_default = parsed,
             "status.hide_offline_note" => self.status.hide_offline_note = parsed,
             "update.verbose_by_default" => self.update.verbose_by_default = parsed,
+            "info.show_size_by_default" => self.info.show_size_by_default = parsed,
             _ => return Err(SettingsError::UnknownKey(key.to_owned())),
         }
         Ok(())
@@ -149,6 +178,9 @@ impl Settings {
             "status.hide_offline_note" => self.status.hide_offline_note = DEFAULT_HIDE_OFFLINE_NOTE,
             "update.verbose_by_default" => {
                 self.update.verbose_by_default = DEFAULT_VERBOSE_BY_DEFAULT
+            }
+            "info.show_size_by_default" => {
+                self.info.show_size_by_default = DEFAULT_INFO_SHOW_SIZE_BY_DEFAULT
             }
             _ => return Err(SettingsError::UnknownKey(key.to_owned())),
         }
@@ -404,6 +436,17 @@ mod tests {
             .find(|e| e.0 == "status.offline_by_default")
             .unwrap();
         assert_eq!((offline.1.as_str(), offline.2.as_str()), ("true", "true"));
+    }
+
+    #[test]
+    fn info_show_size_defaults_false_and_is_settable() {
+        let mut s = Settings::default();
+        assert!(!s.info.show_size_by_default);
+        s.set("info.show_size_by_default", "true").unwrap();
+        assert!(s.info.show_size_by_default);
+        assert_eq!(s.get("info.show_size_by_default").as_deref(), Some("true"));
+        s.reset("info.show_size_by_default").unwrap();
+        assert!(!s.info.show_size_by_default);
     }
 
     /// The key list and the accessor list must not drift apart, or a documented key would

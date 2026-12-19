@@ -1,4 +1,6 @@
+#[cfg(feature = "experimental-lifecycle")]
 use crossterm::style::{Stylize, style};
+#[cfg(feature = "experimental-lifecycle")]
 use rake_core::operations::download::DownloadedFile;
 use rake_core::session::Session;
 
@@ -16,6 +18,7 @@ pub fn has_buckets(session: &Session) -> bool {
 /// Both commands share this so their wording cannot drift. The artifacts really
 /// are downloaded and hash-verified, and the mutating half is deliberately
 /// skipped: the cache is left ready for a real run.
+#[cfg(feature = "experimental-lifecycle")]
 pub fn report_dry_run(action: &str, app: &str, files: &[DownloadedFile]) {
     println!(
         " {} '{}' downloaded to the cache:",

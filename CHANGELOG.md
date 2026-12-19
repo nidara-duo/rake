@@ -7,6 +7,14 @@ Each release section lists the user-visible effect, not the commits that
 produced it. Anything that changes behaviour, output, or the on-disk layout of a
 Scoop root belongs here.
 
+## [0.2.2]
+
+Release 0.2.2: fixes Windows Recycle Bin deletion in `rake sift` when paths carry a `\\?\` verbatim prefix.
+
+### Fixed
+
+- `delete_to_recycle_bin` (used by `rake sift --recycle-bin`) now strips Windows `\\?\` and `\\?\UNC\` verbatim prefixes after resolving absolute paths, preventing `SHFileOperationW` with `FOF_ALLOWUNDO` from rejecting canonicalized or verbatim paths.
+
 ## [0.2.1]
 
 Release 0.2.1: refreshes workspace dependencies across the board and resolves all RustSec security advisories and warnings reported by `cargo audit`.

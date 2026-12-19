@@ -7,7 +7,9 @@ Each release section lists the user-visible effect, not the commits that
 produced it. Anything that changes behaviour, output, or the on-disk layout of a
 Scoop root belongs here.
 
-## [Unreleased]
+## [0.2.0]
+
+Release 0.2.0: focuses the default CLI on safe, fast Scoop companion commands, introduces `rake sift` for cache deduplication and archiving, adds `rake info -s` size previews and `bucket/app` specifiers, and makes Rake strictly Windows-only.
 
 ### Added
 

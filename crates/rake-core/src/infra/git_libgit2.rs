@@ -160,7 +160,12 @@ fn sync_to_remote(path: &Path) -> Result<()> {
     let refspecs = remote
         .fetch_refspecs()
         .map_err(|e| crate::Error::Git(e.to_string()))?;
-    let configured: Vec<String> = refspecs.iter().flatten().map(str::to_owned).collect();
+    let configured: Vec<String> = refspecs
+        .iter()
+        .flatten()
+        .flatten()
+        .map(str::to_owned)
+        .collect();
     let refspecs: Vec<&str> = if configured.is_empty() {
         DEFAULT_FETCH_REFSPEC.to_vec()
     } else {
@@ -182,7 +187,7 @@ fn sync_to_remote(path: &Path) -> Result<()> {
     let branch_name = match repo
         .head()
         .ok()
-        .and_then(|h| h.shorthand().map(str::to_owned))
+        .and_then(|h| h.shorthand().ok().map(str::to_owned))
     {
         Some(name) if name != "HEAD" => name,
         _ => default_branch(&repo, &refspecs)?,
@@ -215,6 +220,8 @@ fn default_branch(repo: &Repository, refspecs: &[&str]) -> Result<String> {
     if let Ok(head) = repo.find_reference("refs/remotes/origin/HEAD")
         && let Some(name) = head
             .symbolic_target()
+            .ok()
+            .flatten()
             .and_then(|t| t.strip_prefix("refs/remotes/origin/"))
     {
         return Ok(name.to_owned());
@@ -300,10 +307,14 @@ impl GitService for Git {
                     .fetch_refspecs()
                     .map_err(|e| crate::Error::Git(e.to_string()))?;
 
-                // `StringArray` iterates as `Option<&str>`, where `None` marks a
-                // non-UTF-8 entry — a refspec git would choke on anyway.
-                let configured: Vec<String> =
-                    configured.iter().flatten().map(str::to_owned).collect();
+                // `StringArray` iterates as `Result<Option<&str>, Error>`, where `None`
+                // marks a non-UTF-8 entry — a refspec git would choke on anyway.
+                let configured: Vec<String> = configured
+                    .iter()
+                    .flatten()
+                    .flatten()
+                    .map(str::to_owned)
+                    .collect();
                 let refspecs: Vec<&str> = if configured.is_empty() {
                     DEFAULT_FETCH_REFSPEC.to_vec()
                 } else {
@@ -364,7 +375,7 @@ impl GitService for Git {
             Ok(repo) => Ok(repo
                 .find_remote("origin")
                 .ok()
-                .and_then(|r| r.url().map(str::to_owned))),
+                .and_then(|r| r.url().ok().map(str::to_owned))),
             Err(_) => self.fallback.remote_url(path),
         }
     }

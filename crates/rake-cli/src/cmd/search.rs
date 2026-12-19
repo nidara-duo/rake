@@ -50,7 +50,7 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
         .collect();
 
     let mut table = Table::new();
-    table.load_preset(NOTHING);
+    table.load_style(NOTHING);
 
     let header = ["Name", "Version", "Bucket", "Binaries", "Info"]
         .into_iter()

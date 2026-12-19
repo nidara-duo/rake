@@ -80,7 +80,7 @@ fn list() -> Result<()> {
     let current = &loaded.settings;
 
     let mut table = Table::new();
-    table.load_preset(NOTHING);
+    table.load_style(NOTHING);
     table.set_header(vec![
         Cell::new("Setting")
             .add_attribute(Attribute::Bold)

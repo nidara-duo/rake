@@ -74,7 +74,7 @@ fn cmd_list(shims_dir: &Path, pattern: Option<&str>) -> Result<()> {
     }
 
     let mut table = Table::new();
-    table.load_preset(NOTHING);
+    table.load_style(NOTHING);
 
     let header = ["Name", "Source", "Type", "Alternatives"]
         .into_iter()

@@ -16,7 +16,7 @@ rake-domain = { path = "../rake-domain" }
 
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
-comfy-table = "7"
+comfy-table = "8"
 crossterm.workspace = true
 indicatif = { workspace = true, optional = true }
 regex.workspace = true

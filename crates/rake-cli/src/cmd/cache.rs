@@ -48,7 +48,7 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
             let total_count = files.len();
 
             let mut table = Table::new();
-            table.load_preset(NOTHING);
+            table.load_style(NOTHING);
 
             let header_cells = ["Name", "Version", "Filename", "Size"]
                 .into_iter()

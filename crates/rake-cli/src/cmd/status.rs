@@ -168,7 +168,7 @@ pub async fn execute(args: Args, session: &Session) -> Result<()> {
 
 fn build_entries_table(report: &StatusReport) -> Table {
     let mut table = Table::new();
-    table.load_preset(NOTHING);
+    table.load_style(NOTHING);
 
     table.set_header(
         HEADERS

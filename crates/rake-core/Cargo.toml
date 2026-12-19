@@ -17,24 +17,24 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 zip = "9"
-sevenz-rust2 = "0.21"
+sevenz-rust2 = "0.28"
 tar = "0.4"
 flate2 = "1"
 bzip2 = "0.6"
 xz2 = "0.1"
 futures-util = "0.3"
-remove_dir_all = "0.8"
-walkdir = "2"
+remove_dir_all = "1"
+walkdir = "3"
 regex.workspace = true
-dirs = "6"
+dirs = "7"
 rayon = "1"
 flume = "0.12"
 async-trait = "0.1"
 sha2.workspace = true
 hex.workspace = true
-git2 = "0.20"
+git2 = { version = "0.21", features = ["https", "ssh"] }
 tempfile.workspace = true
-junction = "1.2"
+junction = "2"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_System_Registry",

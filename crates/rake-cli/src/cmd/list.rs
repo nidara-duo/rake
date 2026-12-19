@@ -144,7 +144,7 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
     filtered.sort_by(|a, b| a.name().cmp(b.name()));
 
     let mut table = Table::new();
-    table.load_preset(NOTHING);
+    table.load_style(NOTHING);
 
     let header = ["Name", "Version", "Available", "Bucket", "Status"]
         .into_iter()

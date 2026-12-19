@@ -114,7 +114,7 @@ fn list(session: &Session) -> Result<()> {
 
 fn known() -> Result<()> {
     let mut table = Table::new();
-    table.load_preset(NOTHING);
+    table.load_style(NOTHING);
     table.set_header(
         ["Name", "URL"]
             .into_iter()

@@ -101,7 +101,7 @@ fn compare_with_remote_ref(repo: &git2::Repository, path: &std::path::Path) -> B
     let Some(head_id) = head.target() else {
         return BucketFreshness::Unknown;
     };
-    let Some(branch) = head.shorthand().map(str::to_owned) else {
+    let Ok(branch) = head.shorthand().map(str::to_owned) else {
         return BucketFreshness::Unknown;
     };
 

@@ -12,6 +12,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::sift::{SiftSelectBy, SiftTransferMode};
+
 /// `status.offline_by_default` — what `rake status` does when no flag is given.
 ///
 /// Defaults to `true`, which is the behaviour the command has had since bucket freshness
@@ -36,12 +38,28 @@ pub const DEFAULT_VERBOSE_BY_DEFAULT: bool = true;
 /// inspects the local cache without `-s` / `-v`.
 pub const DEFAULT_INFO_SHOW_SIZE_BY_DEFAULT: bool = false;
 
+/// `sift.dest_dir` — default archive folder for `rake sift`. Empty means unset.
+pub const DEFAULT_SIFT_DEST_DIR: &str = "";
+
+/// `sift.transfer_mode` — whether `rake sift` moves or copies newest archives.
+pub const DEFAULT_SIFT_TRANSFER_MODE: SiftTransferMode = SiftTransferMode::Move;
+
+/// `sift.select_by` — criterion used by `rake sift` to pick the newest artifact.
+pub const DEFAULT_SIFT_SELECT_BY: SiftSelectBy = SiftSelectBy::Version;
+
+/// `sift.use_recycle_bin` — send deleted archives to the Windows Recycle Bin.
+pub const DEFAULT_SIFT_USE_RECYCLE_BIN: bool = false;
+
+/// `sift.dedupe_dest` — remove older versions and duplicates inside `dest_dir`.
+pub const DEFAULT_SIFT_DEDUPE_DEST: bool = true;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
     pub status: StatusSettings,
     pub update: UpdateSettings,
     pub info: InfoSettings,
+    pub sift: SiftSettings,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -98,6 +116,33 @@ impl Default for InfoSettings {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SiftSettings {
+    /// Default destination archive folder for `rake sift` (supports `~` and `%ENV%`).
+    pub dest_dir: String,
+    /// Transfer mode for the newest artifact (`move` or `copy`).
+    pub transfer_mode: SiftTransferMode,
+    /// Selection criterion for the newest artifact (`version` or `mtime`).
+    pub select_by: SiftSelectBy,
+    /// Move removed files to the Windows Recycle Bin instead of deleting permanently.
+    pub use_recycle_bin: bool,
+    /// Deduplicate older versions inside `dest_dir` as well.
+    pub dedupe_dest: bool,
+}
+
+impl Default for SiftSettings {
+    fn default() -> Self {
+        Self {
+            dest_dir: DEFAULT_SIFT_DEST_DIR.to_owned(),
+            transfer_mode: DEFAULT_SIFT_TRANSFER_MODE,
+            select_by: DEFAULT_SIFT_SELECT_BY,
+            use_recycle_bin: DEFAULT_SIFT_USE_RECYCLE_BIN,
+            dedupe_dest: DEFAULT_SIFT_DEDUPE_DEST,
+        }
+    }
+}
+
 impl Settings {
     /// Every settable key with its current value and default, for `rake settings`.
     ///
@@ -129,16 +174,51 @@ impl Settings {
                 render_bool(DEFAULT_INFO_SHOW_SIZE_BY_DEFAULT),
                 self.info.show_size_by_default != DEFAULT_INFO_SHOW_SIZE_BY_DEFAULT,
             ),
+            (
+                "sift.dest_dir",
+                self.sift.dest_dir.clone(),
+                DEFAULT_SIFT_DEST_DIR.to_owned(),
+                self.sift.dest_dir != DEFAULT_SIFT_DEST_DIR,
+            ),
+            (
+                "sift.transfer_mode",
+                self.sift.transfer_mode.as_str().to_owned(),
+                DEFAULT_SIFT_TRANSFER_MODE.as_str().to_owned(),
+                self.sift.transfer_mode != DEFAULT_SIFT_TRANSFER_MODE,
+            ),
+            (
+                "sift.select_by",
+                self.sift.select_by.as_str().to_owned(),
+                DEFAULT_SIFT_SELECT_BY.as_str().to_owned(),
+                self.sift.select_by != DEFAULT_SIFT_SELECT_BY,
+            ),
+            (
+                "sift.use_recycle_bin",
+                render_bool(self.sift.use_recycle_bin),
+                render_bool(DEFAULT_SIFT_USE_RECYCLE_BIN),
+                self.sift.use_recycle_bin != DEFAULT_SIFT_USE_RECYCLE_BIN,
+            ),
+            (
+                "sift.dedupe_dest",
+                render_bool(self.sift.dedupe_dest),
+                render_bool(DEFAULT_SIFT_DEDUPE_DEST),
+                self.sift.dedupe_dest != DEFAULT_SIFT_DEDUPE_DEST,
+            ),
         ]
     }
 
     /// Dotted keys, for error messages and completion.
-    pub fn keys() -> [&'static str; 4] {
+    pub fn keys() -> [&'static str; 9] {
         [
             "status.offline_by_default",
             "status.hide_offline_note",
             "update.verbose_by_default",
             "info.show_size_by_default",
+            "sift.dest_dir",
+            "sift.transfer_mode",
+            "sift.select_by",
+            "sift.use_recycle_bin",
+            "sift.dedupe_dest",
         ]
     }
 
@@ -149,6 +229,11 @@ impl Settings {
             "status.hide_offline_note" => Some(render_bool(self.status.hide_offline_note)),
             "update.verbose_by_default" => Some(render_bool(self.update.verbose_by_default)),
             "info.show_size_by_default" => Some(render_bool(self.info.show_size_by_default)),
+            "sift.dest_dir" => Some(self.sift.dest_dir.clone()),
+            "sift.transfer_mode" => Some(self.sift.transfer_mode.as_str().to_owned()),
+            "sift.select_by" => Some(self.sift.select_by.as_str().to_owned()),
+            "sift.use_recycle_bin" => Some(render_bool(self.sift.use_recycle_bin)),
+            "sift.dedupe_dest" => Some(render_bool(self.sift.dedupe_dest)),
             _ => None,
         }
     }
@@ -158,12 +243,29 @@ impl Settings {
     /// Returns `Err` for an unknown key or an unparseable value, with the list of valid
     /// keys — a typo must not be silently ignored, and neither must `"yes"`.
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), SettingsError> {
-        let parsed = parse_bool(key, value)?;
         match key {
-            "status.offline_by_default" => self.status.offline_by_default = parsed,
-            "status.hide_offline_note" => self.status.hide_offline_note = parsed,
-            "update.verbose_by_default" => self.update.verbose_by_default = parsed,
-            "info.show_size_by_default" => self.info.show_size_by_default = parsed,
+            "status.offline_by_default" => self.status.offline_by_default = parse_bool(key, value)?,
+            "status.hide_offline_note" => self.status.hide_offline_note = parse_bool(key, value)?,
+            "update.verbose_by_default" => self.update.verbose_by_default = parse_bool(key, value)?,
+            "info.show_size_by_default" => self.info.show_size_by_default = parse_bool(key, value)?,
+            "sift.dest_dir" => self.sift.dest_dir = value.trim().to_owned(),
+            "sift.transfer_mode" => {
+                self.sift.transfer_mode =
+                    value.parse().map_err(|_| SettingsError::InvalidChoice {
+                        key: key.to_owned(),
+                        value: value.to_owned(),
+                        allowed: &["move", "copy"],
+                    })?;
+            }
+            "sift.select_by" => {
+                self.sift.select_by = value.parse().map_err(|_| SettingsError::InvalidChoice {
+                    key: key.to_owned(),
+                    value: value.to_owned(),
+                    allowed: &["version", "mtime"],
+                })?;
+            }
+            "sift.use_recycle_bin" => self.sift.use_recycle_bin = parse_bool(key, value)?,
+            "sift.dedupe_dest" => self.sift.dedupe_dest = parse_bool(key, value)?,
             _ => return Err(SettingsError::UnknownKey(key.to_owned())),
         }
         Ok(())
@@ -182,6 +284,11 @@ impl Settings {
             "info.show_size_by_default" => {
                 self.info.show_size_by_default = DEFAULT_INFO_SHOW_SIZE_BY_DEFAULT
             }
+            "sift.dest_dir" => self.sift.dest_dir = DEFAULT_SIFT_DEST_DIR.to_owned(),
+            "sift.transfer_mode" => self.sift.transfer_mode = DEFAULT_SIFT_TRANSFER_MODE,
+            "sift.select_by" => self.sift.select_by = DEFAULT_SIFT_SELECT_BY,
+            "sift.use_recycle_bin" => self.sift.use_recycle_bin = DEFAULT_SIFT_USE_RECYCLE_BIN,
+            "sift.dedupe_dest" => self.sift.dedupe_dest = DEFAULT_SIFT_DEDUPE_DEST,
             _ => return Err(SettingsError::UnknownKey(key.to_owned())),
         }
         Ok(())
@@ -210,7 +317,15 @@ fn parse_bool(key: &str, value: &str) -> Result<bool, SettingsError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsError {
     UnknownKey(String),
-    BadValue { key: String, value: String },
+    BadValue {
+        key: String,
+        value: String,
+    },
+    InvalidChoice {
+        key: String,
+        value: String,
+        allowed: &'static [&'static str],
+    },
 }
 
 impl std::fmt::Display for SettingsError {
@@ -224,6 +339,15 @@ impl std::fmt::Display for SettingsError {
             SettingsError::BadValue { key, value } => write!(
                 f,
                 "'{value}' is not a boolean for '{key}'. Use true or false."
+            ),
+            SettingsError::InvalidChoice {
+                key,
+                value,
+                allowed,
+            } => write!(
+                f,
+                "invalid value '{value}' for '{key}'. Allowed values: {}.",
+                allowed.join(", ")
             ),
         }
     }
@@ -449,6 +573,46 @@ mod tests {
         assert!(!s.info.show_size_by_default);
     }
 
+    #[test]
+    fn sift_settings_round_trip_and_validate() {
+        let mut s = Settings::default();
+        assert_eq!(s.sift.dest_dir, "");
+        assert_eq!(s.sift.transfer_mode, SiftTransferMode::Move);
+        assert_eq!(s.sift.select_by, SiftSelectBy::Version);
+        assert!(!s.sift.use_recycle_bin);
+        assert!(s.sift.dedupe_dest);
+
+        s.set("sift.dest_dir", r"  D:\Archive\Zips  ").unwrap();
+        s.set("sift.transfer_mode", "COPY").unwrap();
+        s.set("sift.select_by", "MTIME").unwrap();
+        s.set("sift.use_recycle_bin", "true").unwrap();
+        s.set("sift.dedupe_dest", "false").unwrap();
+
+        assert_eq!(s.sift.dest_dir, r"D:\Archive\Zips");
+        assert_eq!(s.sift.transfer_mode, SiftTransferMode::Copy);
+        assert_eq!(s.sift.select_by, SiftSelectBy::Mtime);
+        assert!(s.sift.use_recycle_bin);
+        assert!(!s.sift.dedupe_dest);
+
+        assert!(s.set("sift.transfer_mode", "sync").is_err());
+        assert!(s.set("sift.select_by", "size").is_err());
+        assert!(s.set("sift.use_recycle_bin", "maybe").is_err());
+
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
+
+        for key in [
+            "sift.dest_dir",
+            "sift.transfer_mode",
+            "sift.select_by",
+            "sift.use_recycle_bin",
+            "sift.dedupe_dest",
+        ] {
+            s.reset(key).unwrap();
+        }
+        assert_eq!(s.sift, SiftSettings::default());
+    }
+
     /// The key list and the accessor list must not drift apart, or a documented key would
     /// not be settable.
     #[test]
@@ -456,7 +620,13 @@ mod tests {
         let mut s = Settings::default();
         for key in Settings::keys() {
             assert!(s.get(key).is_some(), "{key} is advertised but unreadable");
-            s.set(key, "true").unwrap();
+            let sample = match key {
+                "sift.dest_dir" => r"D:\Zips",
+                "sift.transfer_mode" => "copy",
+                "sift.select_by" => "mtime",
+                _ => "true",
+            };
+            s.set(key, sample).unwrap();
             s.reset(key).unwrap();
         }
         assert_eq!(s, Settings::default());

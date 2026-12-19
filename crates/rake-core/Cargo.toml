@@ -34,13 +34,20 @@ sha2.workspace = true
 hex.workspace = true
 git2 = "0.20"
 tempfile.workspace = true
+junction = "1.2"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_System_SystemServices",
+    "Win32_System_Environment",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Services",
+] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["net"] }
-
-[target.'cfg(windows)'.dependencies]
-junction = "1.2"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging", "Win32_System_SystemServices", "Win32_System_Environment", "Win32_Storage_FileSystem", "Win32_System_Services"] }
 
 [lints.rust]
 unsafe_code = "warn"

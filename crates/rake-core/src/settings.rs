@@ -121,6 +121,16 @@ pub fn load_from(path: &Path) -> Result<Loaded> {
             continue; // absent: the default stands, which is not a problem
         };
 
+        if key == "sift.dest_dir" && !found.is_string() {
+            problems.push(SettingProblem {
+                key: Some(key.to_owned()),
+                found: render(found),
+                used: settings.get(key).unwrap_or_default(),
+                detail: Some("expected a string path".to_owned()),
+            });
+            continue;
+        }
+
         let text = render(found);
 
         if let Err(e) = settings.set(key, &text) {
@@ -139,6 +149,7 @@ pub fn load_from(path: &Path) -> Result<Loaded> {
     problems.extend(check_section(&document, "status"));
     problems.extend(check_section(&document, "update"));
     problems.extend(check_section(&document, "info"));
+    problems.extend(check_section(&document, "sift"));
 
     Ok(Loaded { settings, problems })
 }
@@ -388,6 +399,29 @@ mod tests {
         assert_eq!(loaded.problems[0].used, "all update defaults");
         assert_eq!(loaded.problems[1].key.as_deref(), Some("info"));
         assert_eq!(loaded.problems[1].used, "all info defaults");
+    }
+
+    #[test]
+    fn sift_problems_are_reported_without_discarding_valid_siblings() {
+        let loaded =
+            load_text(r#"{"sift":{"dest_dir":42,"transfer_mode":"sync","dedupe_dest":false}}"#);
+        assert_eq!(loaded.settings.sift.dest_dir, "");
+        assert_eq!(
+            loaded.settings.sift.transfer_mode,
+            rake_domain::sift::SiftTransferMode::Move
+        );
+        assert!(!loaded.settings.sift.dedupe_dest);
+        assert_eq!(loaded.problems.len(), 2, "got {:?}", loaded.problems);
+        assert_eq!(loaded.problems[0].key.as_deref(), Some("sift.dest_dir"));
+        assert_eq!(
+            loaded.problems[1].key.as_deref(),
+            Some("sift.transfer_mode")
+        );
+
+        let bad_section = load_text(r#"{"sift":"nope"}"#);
+        assert_eq!(bad_section.problems.len(), 1);
+        assert_eq!(bad_section.problems[0].key.as_deref(), Some("sift"));
+        assert_eq!(bad_section.problems[0].used, "all sift defaults");
     }
 
     /// The file is written as UTF-8 without a BOM. Writing one would be self-inflicted —

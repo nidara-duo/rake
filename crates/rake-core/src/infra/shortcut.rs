@@ -12,7 +12,6 @@ pub struct ShortcutEntry {
 }
 
 /// Create Start Menu shortcuts for a Scoop app.
-#[cfg(windows)]
 pub fn create_shortcuts(
     entries: &[ShortcutEntry],
     version_dir: &Path,
@@ -29,16 +28,6 @@ pub fn create_shortcuts(
     Ok(warnings)
 }
 
-#[cfg(not(windows))]
-pub fn create_shortcuts(
-    _entries: &[ShortcutEntry],
-    _version_dir: &Path,
-    _global: bool,
-) -> Result<Vec<String>> {
-    Ok(Vec::new())
-}
-
-#[cfg(windows)]
 fn create_single_shortcut(
     entry: &ShortcutEntry,
     version_dir: &Path,
@@ -160,7 +149,6 @@ fn create_single_shortcut(
 }
 
 /// Remove Start Menu shortcuts for a Scoop app.
-#[cfg(windows)]
 pub fn remove_shortcuts(entries: &[ShortcutEntry], global: bool) -> Result<()> {
     let folder = shortcut_folder(global)?;
     for entry in entries {
@@ -169,11 +157,6 @@ pub fn remove_shortcuts(entries: &[ShortcutEntry], global: bool) -> Result<()> {
             std::fs::remove_file(&shortcut_file)?;
         }
     }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-pub fn remove_shortcuts(_entries: &[ShortcutEntry], _global: bool) -> Result<()> {
     Ok(())
 }
 
@@ -202,7 +185,6 @@ fn shortcut_path(name: &str, start_menu_dir: &Path) -> PathBuf {
     }
 }
 
-#[cfg(windows)]
 fn shortcut_folder(global: bool) -> Result<PathBuf> {
     let folder = if global {
         std::env::var("ALLUSERSPROFILE")
@@ -244,7 +226,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(windows)]
     fn valid_shortcut_created_and_invalid_skipped() {
         let tmp = tempfile::tempdir().unwrap();
         let version_dir = tmp.path();
@@ -288,7 +269,6 @@ mod tests {
     /// error, so the refusal shows up there — and, since the guard runs before
     /// anything is written, nothing reaches the Start Menu at all.
     #[test]
-    #[cfg(windows)]
     fn shortcut_name_escaping_the_start_menu_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let version_dir = tmp.path().join("current");
@@ -337,7 +317,6 @@ mod tests {
     /// The target is joined onto the version directory and was not validated at all
     /// before: `..` in it let a shortcut point anywhere on the disk.
     #[test]
-    #[cfg(windows)]
     fn shortcut_target_escaping_the_version_directory_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let version_dir = tmp.path().join("current");

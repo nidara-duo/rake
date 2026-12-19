@@ -411,7 +411,6 @@ mod tests {
     /// removal would succeed. The old code discarded the error and pushed the version
     /// into `removed_versions` regardless, so the CLI printed a green tick for a
     /// directory that was still on disk.
-    #[cfg(windows)]
     #[test]
     fn a_version_that_cannot_be_removed_is_reported_as_failed() {
         use std::os::windows::fs::OpenOptionsExt;

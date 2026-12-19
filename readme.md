@@ -38,6 +38,7 @@ Thanks to Rust's native compilation and highly optimized I/O operations, Rake ex
 - **Pure Autonomy** — Ships as a single standalone `rake.exe` binary. No PowerShell session is spawned for default commands (`checkup` falls back to PowerShell only when Win32/registry checks cannot answer).
 - **Safe Scoop Companion** — Instantly inherits existing Scoop installation paths, configuration, local buckets, and downloaded cache. Mutating package lifecycle commands are disabled by default (available only behind `--features experimental-lifecycle`) so you can safely use `scoop` for installs/updates and `rake` for everything fast.
 - **Download-Size Preview** — Check remote download sizes and cache status with `rake info -s <app>` (or `rake info -v <app>`) before installing with Scoop.
+- **Cache Sifting & Archiving** — Deduplicate old cached downloads and move or copy the newest versions to an archive folder with `rake sift` (supports `--dry-run`, `--cache-only`, `--recycle-bin`, and `sift.*` settings).
 - **Secure by Default** — Strict SHA-256 validation for all remote assets and internal releases.
 
 ---
@@ -130,6 +131,7 @@ Commands:
   search      Search available packages (regex & binary matching)
   self        Manage Rake itself (install, update, uninstall)
   settings    Get, set or reset user preferences
+  sift        Deduplicate Scoop cache and optionally sync newest archives to a folder
   status      Show status and check for new app versions
   which       Locate a shim/executable
 ```

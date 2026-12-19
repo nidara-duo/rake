@@ -7,6 +7,25 @@ Each release section lists the user-visible effect, not the commits that
 produced it. Anything that changes behaviour, output, or the on-disk layout of a
 Scoop root belongs here.
 
+## [Unreleased]
+
+### Added
+
+- `rake sift [DEST]` — deduplicates Scoop's download cache and optionally moves or copies the newest version of each package to an archive directory (`--cache-only`, `--cache-dir`, `-n`/`--dry-run`, `-m`/`--mode move|copy`, `--select-by version|mtime`, `--recycle-bin[=bool]`, `--dedupe-dest[=bool]`). Incomplete downloads and `.txt` sidecars are handled safely, and strictly newer files in the destination are never overwritten.
+- `rake settings` gained five `sift.*` keys (`sift.dest_dir`, `sift.transfer_mode`, `sift.select_by`, `sift.use_recycle_bin`, `sift.dedupe_dest`) and `info.show_size_by_default`; unset string values now display as `(unset)`.
+- `rake info -s` / `--size` (and `-v` / `--verbose`) previews download and cached/installed sizes via HTTP `HEAD` / range requests without starting an install.
+- `rake bucket known` lists official Scoop buckets (`BUILTIN_BUCKETS` synced with Scoop's `buckets.json`, including `nirsoft`, `sysinternals`, `nerd-fonts`, and the updated `ScoopInstaller/Games` URL), and `rake bucket rm` is now an alias for `bucket remove`.
+- `bucket/app` specifiers are now accepted across `rake info`, `rake cat`, `rake home`, and package queries.
+
+### Changed
+
+- Focused the default CLI on safe, fast Scoop companion commands (`bucket`, `cache`, `cat`, `checkup`, `home`, `info`, `list`, `search`, `settings`, `self`, `sift`, `status`, `which`). Mutating package lifecycle commands (`install`, `update`, `uninstall`, `cleanup`, `download`, `hold`, `unhold`, `reset`), `bucket hold`/`unhold`, and unimplemented stubs are now gated behind the opt-in `experimental-lifecycle` Cargo feature.
+- `rake search` and `rake list` now support regular expression queries and binary name matching; `rake which` resolves `.cmd` shims alongside `.exe` and `.ps1`.
+- `rake bucket list` now reads remote URLs via `libgit2` instead of shelling out to `git`.
+- HTTP requests now honour Scoop's `proxy` setting in `config.json` (including `none`, `default`, `currentuser@host:port`, and authenticated URLs).
+- `rake checkup` now treats `use_external_7zip = true` as satisfying the 7-Zip check and points missing helper hints to `scoop install`.
+- Enforced Windows-only builds explicitly with `compile_error!` guards in `rake-core` and `rake-cli`, removing dead `#[cfg(unix)]` / `#[cfg(not(windows))]` fallback stubs across the workspace.
+
 ## [0.1.6]
 
 Release 0.1.6: resolves all security advisories in archive, git, and TLS dependencies, speeds up bucket updates and `rake checkup`, fixes CI batch quoting on `RUNNER~1`, and modularizes core archive and install pipelines.

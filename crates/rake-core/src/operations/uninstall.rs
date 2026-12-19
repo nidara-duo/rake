@@ -511,7 +511,6 @@ mod tests {
     /// A version directory that cannot be deleted must be reported, not announced as a
     /// clean uninstall. Same defect as in cleanup: the error was discarded with `let _ =`
     /// and the app was reported as uninstalled while its files were still on disk.
-    #[cfg(windows)]
     #[test]
     fn a_version_that_cannot_be_removed_is_reported_rather_than_swallowed() {
         use std::os::windows::fs::OpenOptionsExt;

@@ -1,3 +1,6 @@
+#[cfg(not(windows))]
+compile_error!("rake-core supports Windows only.");
+
 pub mod bucket;
 pub mod config_resolver;
 pub mod error;

@@ -38,6 +38,7 @@ Rake 专注于加速 PowerShell 版 Scoop 最慢的只读查询、搜索、状�
 - **纯自主运行** — 仅需单个独立的 `rake.exe` 二进制文件，默认命令无需启动 PowerShell（`checkup` 仅在 Win32/注册表查询无法判定时回退至 PowerShell）。
 - **安全的 Scoop 伴侣** — 开箱即用，自动继承现有 Scoop 的安装路径、配置、本地软件源和下载缓存。变更应用状态的生命周期命令默认禁用（可通过 `--features experimental-lifecycle` 启用），可放心与 `scoop` 配合使用。
 - **下载体积预览** — 通过 `rake info -s <app>`（或 `rake info -v <app>`）在用 Scoop 安装前先查看远程下载大小与本地缓存状态。
+- **缓存去重与归档** — 使用 `rake sift` 清理 Scoop 缓存中的旧版本，并将最新版本移动或复制到归档目录（支持 `--dry-run`、`--cache-only`、`--recycle-bin` 及 `sift.*` 设置）。
 - **默认安全** — 对所有远程资源和内部发布版本实施严格的 SHA-256 校验。
 
 ---
@@ -113,6 +114,7 @@ Commands:
   search      搜索可用包（支持正则与二进制名匹配）
   self        管理 Rake 自身（安装、更新、卸载）
   settings    获取、设置或重置用户偏好
+  sift        对 Scoop 缓存去重并可选同步最新版本到归档目录
   status      查看状态并检查应用的新版本
   which       定位 shim 或可执行文件
 ```

@@ -195,11 +195,7 @@ pub fn run_powershell_script(lines: &[String], ctx: &HookContext) -> Result<()> 
     let original_dir = quote_powershell_string(&ctx.original_dir.to_string_lossy());
     let version = quote_powershell_string(ctx.version);
 
-    let script_body = if cfg!(windows) {
-        lines.join("\r\n")
-    } else {
-        lines.join("\n")
-    };
+    let script_body = lines.join("\r\n");
 
     // When scoop's library is requested, its prelude replaces these four assignments:
     // it defines the same variables and additionally loads the functions a manifest
@@ -243,11 +239,7 @@ pub fn run_powershell_script(lines: &[String], ctx: &HookContext) -> Result<()> 
 /// re-parsed by the C runtime before PowerShell ever sees it, and a double quote inside it
 /// no longer survives as written.
 pub fn run_powershell_capture(lines: &[String]) -> Result<String> {
-    let body = if cfg!(windows) {
-        lines.join("\r\n")
-    } else {
-        lines.join("\n")
-    };
+    let body = lines.join("\r\n");
     run_body(&body)
 }
 
@@ -391,7 +383,6 @@ mod tests {
 
     /// End to end: a real hook runs and can read the variables it was given. Proves the
     /// header is syntactically valid PowerShell and that the paths arrive as values.
-    #[cfg(windows)]
     #[test]
     fn hook_receives_its_variables_and_runs() {
         let tmp = tempfile::tempdir().unwrap();
@@ -419,7 +410,6 @@ mod tests {
 
     /// A path with an apostrophe must still reach the hook intact — the reason the
     /// values are quoted at all.
-    #[cfg(windows)]
     #[test]
     fn hook_variable_survives_an_apostrophe_in_the_path() {
         let tmp = tempfile::tempdir().unwrap();
@@ -443,7 +433,6 @@ mod tests {
 
     /// A failing hook must report an error rather than pass silently. Callers treat a
     /// `Result` of `Ok` as "the hook worked".
-    #[cfg(windows)]
     #[test]
     fn a_failing_hook_is_reported_as_an_error() {
         let tmp = tempfile::tempdir().unwrap();
@@ -456,7 +445,6 @@ mod tests {
     /// out of the file. Not a claim that hooks are safe to run — running them at all is
     /// the point of `installer.script` — but a stray quote in the body must not corrupt
     /// the header.
-    #[cfg(windows)]
     #[test]
     fn header_is_valid_even_with_a_hostile_body() {
         let tmp = tempfile::tempdir().unwrap();
@@ -478,7 +466,6 @@ mod tests {
         );
     }
 
-    #[cfg(windows)]
     #[test]
     fn hook_exposes_scalar_fname_app_and_arch_for_single_download() {
         let tmp = tempfile::tempdir().unwrap();
@@ -508,7 +495,6 @@ mod tests {
         );
     }
 
-    #[cfg(windows)]
     #[test]
     fn hook_exposes_array_fname_for_multiple_downloads() {
         let tmp = tempfile::tempdir().unwrap();

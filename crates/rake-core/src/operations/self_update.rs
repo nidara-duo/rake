@@ -21,7 +21,6 @@ use std::path::{Path, PathBuf};
 
 use rake_domain::package::PackageIdent;
 use rake_domain::version::compare_versions;
-#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
 use crate::Result;
@@ -665,7 +664,6 @@ pub fn uninstall(session: &Session) -> Result<UninstallOutcome> {
 }
 
 /// Hide the console window this batch file would otherwise flash.
-#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Delete `dir` when nothing is left in it.
@@ -739,7 +737,6 @@ exit /b 0
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
 
-    #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
     // Dropping the handle without waiting detaches the child: it keeps running after this

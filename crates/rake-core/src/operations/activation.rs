@@ -330,10 +330,7 @@ pub(crate) fn link_current(version_dir: &Path, app_dir: &Path) -> Result<()> {
     let current_link = app_dir.join("current");
     fs::remove_symlink(&current_link)?;
 
-    #[cfg(windows)]
     fs::create_junction(version_dir, &current_link)?;
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(version_dir, &current_link)?;
 
     Ok(())
 }

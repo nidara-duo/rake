@@ -32,6 +32,7 @@ mod self_;
 mod settings;
 #[cfg(feature = "experimental-lifecycle")]
 mod shim;
+mod sift;
 mod status;
 #[cfg(feature = "experimental-lifecycle")]
 mod unhold;
@@ -110,6 +111,8 @@ pub enum Command {
     /// Manipulate Scoop shims
     #[cfg(feature = "experimental-lifecycle")]
     Shim(shim::Args),
+    /// Deduplicate Scoop cache and optionally sync newest archives to a folder
+    Sift(sift::Args),
     /// Show status and check for new app versions
     Status(status::Args),
     /// Unhold package(s) to enable changes
@@ -161,6 +164,7 @@ pub async fn start() -> Result<()> {
         Command::Self_(args) => self_::execute(args, &session).await?,
         #[cfg(feature = "experimental-lifecycle")]
         Command::Shim(args) => shim::execute(args, &session)?,
+        Command::Sift(args) => sift::execute(args, &session)?,
         Command::Status(args) => status::execute(args, &session).await?,
         #[cfg(feature = "experimental-lifecycle")]
         Command::Unhold(args) => unhold::execute(args, &session)?,

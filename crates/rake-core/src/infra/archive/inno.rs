@@ -1,10 +1,8 @@
 use std::path::Path;
 
-#[cfg(windows)]
 use super::sevenz::find_helper;
 
 /// Parse `-ExtractDir '...'` from an `Expand-InnoArchive` command line.
-#[cfg(windows)]
 fn parse_extract_dir(line: &str) -> Option<&str> {
     let marker = "-ExtractDir '";
     let start = line.find(marker)?;
@@ -26,7 +24,6 @@ fn parse_extract_dir(line: &str) -> Option<&str> {
 /// the version directory first, then extracts from that copy — the cache
 /// entry survives).  Rake extracts directly from the cache file, so
 /// `-Removal` must not be honoured as "delete the cache file."
-#[cfg(windows)]
 pub fn extract_innosetup_with_script(
     lines: &[String],
     src: &Path,
@@ -91,18 +88,6 @@ pub fn extract_innosetup_with_script(
     Ok(())
 }
 
-#[cfg(not(windows))]
-pub fn extract_innosetup_with_script(
-    _lines: &[String],
-    _src: &Path,
-    _dest: &Path,
-    _root_path: Option<&Path>,
-) -> crate::Result<()> {
-    Err(crate::Error::Io(std::io::Error::other(
-        "InnoSetup extraction is not supported on this platform",
-    )))
-}
-
 /// Extract an InnoSetup installer via `innounp`.
 ///
 /// Finds `innounp.exe` in installed apps or PATH, then runs:
@@ -117,7 +102,6 @@ pub fn extract_innosetup_with_script(
 /// disposable copy can be deleted.  Rake extracts directly from the cache,
 /// so this function must NOT remove it — that would break rake's own
 /// cache-reuse guarantee and diverge from Scoop's behaviour.
-#[cfg(windows)]
 pub fn extract_innosetup(
     src: &Path,
     dest: &Path,
@@ -170,16 +154,4 @@ pub fn extract_innosetup(
     }
 
     Ok(())
-}
-
-#[cfg(not(windows))]
-pub fn extract_innosetup(
-    _src: &Path,
-    _dest: &Path,
-    _root_path: Option<&Path>,
-    _extract_dir: Option<&str>,
-) -> crate::Result<()> {
-    Err(crate::Error::Io(std::io::Error::other(
-        "InnoSetup extraction is not supported on this platform",
-    )))
 }

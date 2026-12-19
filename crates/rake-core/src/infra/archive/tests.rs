@@ -100,11 +100,7 @@ mod extraction_tests {
         let src = tmp.path().join("evil.zip");
         let dest = tmp.path().join("out");
 
-        let absolute = if cfg!(windows) {
-            r"C:\escaped.txt"
-        } else {
-            "/escaped.txt"
-        };
+        let absolute = r"C:\escaped.txt";
         write_zip(&src, &[(absolute, b"pwned"), ("safe.txt", b"ok")]);
 
         extract_zip(&src, &dest, None, None).unwrap();
@@ -473,7 +469,6 @@ mod format_detection_tests {
 }
 
 #[cfg(test)]
-#[cfg(windows)]
 mod innosetup_extraction_tests {
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -522,7 +517,6 @@ mod innosetup_extraction_tests {
         );
     }
 
-    #[cfg(windows)]
     fn write_sample_tar_gz(path: &Path) {
         let tar_gz_file = std::fs::File::create(path).unwrap();
         let enc = flate2::write::GzEncoder::new(tar_gz_file, flate2::Compression::default());
@@ -544,7 +538,6 @@ mod innosetup_extraction_tests {
         enc.finish().unwrap();
     }
 
-    #[cfg(windows)]
     fn create_fake_7z_helper(dir: &Path) -> (PathBuf, PathBuf) {
         let log_path = dir.join("fake-7z-calls.log");
         let ps1_path = dir.join("fake-7z.ps1");
@@ -612,7 +605,6 @@ if ($src.ToLowerInvariant().EndsWith('.tar.gz')) {
         (cmd_path, log_path)
     }
 
-    #[cfg(windows)]
     async fn run_compound_tar_gz_fallback_test(helper: &Path, work_dir: &Path) {
         let src_tar_gz = work_dir.join("archive.tar.gz");
         write_sample_tar_gz(&src_tar_gz);
@@ -641,7 +633,6 @@ if ($src.ToLowerInvariant().EndsWith('.tar.gz')) {
         );
     }
 
-    #[cfg(windows)]
     #[tokio::test]
     async fn compound_tar_gz_7z_fallback_unpacks_both_layers_and_honours_extract_dir() {
         let tmp = tempfile::tempdir().unwrap();
@@ -650,7 +641,6 @@ if ($src.ToLowerInvariant().EndsWith('.tar.gz')) {
         run_compound_tar_gz_fallback_test(&helper, tmp.path()).await;
     }
 
-    #[cfg(windows)]
     #[tokio::test]
     async fn compound_tar_gz_fallback_runs_two_passes_with_mock_helper() {
         let tmp = tempfile::tempdir().unwrap();

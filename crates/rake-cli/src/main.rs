@@ -1,3 +1,6 @@
+#[cfg(not(windows))]
+compile_error!("rake supports Windows only.");
+
 mod cmd;
 mod util;
 

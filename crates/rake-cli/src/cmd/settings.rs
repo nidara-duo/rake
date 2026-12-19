@@ -40,7 +40,7 @@ pub enum Action {
     Set {
         /// Setting name, e.g. status.offline_by_default
         name: String,
-        /// New value: true or false
+        /// New value (e.g. true, false, move, copy, or a path)
         value: String,
     },
 
@@ -97,15 +97,21 @@ fn list() -> Result<()> {
     ]);
 
     for (name, value, default, changed) in current.entries() {
-        let value_cell = if changed {
-            Cell::new(value).fg(Color::Yellow)
+        let shown_value = if value.is_empty() { "(unset)" } else { &value };
+        let shown_default = if default.is_empty() {
+            "(unset)"
         } else {
-            Cell::new(value).add_attribute(Attribute::Dim)
+            &default
+        };
+        let value_cell = if changed {
+            Cell::new(shown_value).fg(Color::Yellow)
+        } else {
+            Cell::new(shown_value).add_attribute(Attribute::Dim)
         };
         table.add_row(vec![
             Cell::new(name),
             value_cell,
-            Cell::new(default).add_attribute(Attribute::Dim),
+            Cell::new(shown_default).add_attribute(Attribute::Dim),
             Cell::new(if changed { "changed" } else { "" }),
         ]);
     }

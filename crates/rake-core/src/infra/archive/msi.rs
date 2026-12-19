@@ -1,11 +1,8 @@
 use std::path::Path;
 
-#[cfg(windows)]
 use super::sevenz::find_helper;
-#[cfg(windows)]
 use super::staging::{merge_move, normalize_manifest_dir};
 
-#[cfg(windows)]
 pub(super) fn extract_msi(
     src: &Path,
     dest: &Path,
@@ -72,16 +69,4 @@ pub(super) fn extract_msi(
     // staging directory is the destination (Scoop does the same cleanup).
     let _ = crate::infra::fs::remove_dir(&staging);
     result
-}
-
-#[cfg(unix)]
-pub(super) fn extract_msi(
-    _src: &Path,
-    _dest: &Path,
-    _extract_dir: Option<&str>,
-    _root_path: Option<&Path>,
-) -> crate::Result<()> {
-    Err(crate::Error::Io(std::io::Error::other(
-        "MSI extraction is not supported on this platform",
-    )))
 }

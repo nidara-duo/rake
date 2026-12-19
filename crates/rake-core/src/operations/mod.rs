@@ -14,6 +14,7 @@ pub(crate) mod installer;
 pub mod query;
 pub mod reset;
 pub mod self_update;
+pub mod sift;
 pub mod status;
 pub mod uninstall;
 pub mod update;

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::Result;
 
@@ -14,7 +14,6 @@ pub fn remove_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
 pub fn remove_symlink(path: &Path) -> Result<()> {
     if path.exists() || path.is_symlink() {
         // Scoop sets +R on junctions — clear read-only first via attrib
@@ -27,15 +26,6 @@ pub fn remove_symlink(path: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
-pub fn remove_symlink(path: &Path) -> Result<()> {
-    if path.exists() || path.is_symlink() {
-        std::fs::remove_file(path)?;
-    }
-    Ok(())
-}
-
-#[cfg(windows)]
 pub fn create_junction(target: &Path, link: &Path) -> Result<()> {
     junction::create(target, link).map_err(|e| crate::Error::Io(std::io::Error::other(e)))?;
     // Scoop sets +R on junctions to prevent accidental deletion
@@ -43,12 +33,6 @@ pub fn create_junction(target: &Path, link: &Path) -> Result<()> {
         .args(["+R", "/L"])
         .arg(link)
         .output();
-    Ok(())
-}
-
-#[cfg(unix)]
-pub fn create_junction(target: &Path, link: &Path) -> Result<()> {
-    std::os::unix::fs::symlink(target, link)?;
     Ok(())
 }
 
@@ -72,6 +56,121 @@ pub fn copy_dir(src: &Path, dest: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[allow(unsafe_code)]
+fn to_wide_null(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Expand leading `~` and Windows `%VAR%` environment variables in a user-supplied path.
+#[allow(unsafe_code)]
+pub fn expand_env_and_tilde(raw: &str) -> Result<PathBuf> {
+    use windows_sys::Win32::System::Environment::ExpandEnvironmentStringsW;
+
+    let trimmed = raw.trim();
+    let with_home = if trimmed == "~" {
+        dirs::home_dir()
+            .ok_or_else(|| crate::Error::Custom("cannot locate home directory".to_owned()))?
+            .to_string_lossy()
+            .into_owned()
+    } else if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
+        dirs::home_dir()
+            .ok_or_else(|| crate::Error::Custom("cannot locate home directory".to_owned()))?
+            .join(rest)
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        trimmed.to_owned()
+    };
+
+    let wide_in = to_wide_null(&with_home);
+    // SAFETY: `wide_in` is NUL-terminated; passing null/0 queries the required buffer length.
+    let needed = unsafe { ExpandEnvironmentStringsW(wide_in.as_ptr(), std::ptr::null_mut(), 0) };
+    if needed == 0 {
+        return Err(crate::Error::Io(std::io::Error::last_os_error()));
+    }
+
+    let mut wide_out = vec![0u16; needed as usize];
+    // SAFETY: `wide_in` is NUL-terminated and `wide_out` has space for `needed` UTF-16 units.
+    let written =
+        unsafe { ExpandEnvironmentStringsW(wide_in.as_ptr(), wide_out.as_mut_ptr(), needed) };
+    if written == 0 {
+        return Err(crate::Error::Io(std::io::Error::last_os_error()));
+    }
+
+    let len = wide_out
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(wide_out.len());
+    Ok(PathBuf::from(String::from_utf16_lossy(&wide_out[..len])))
+}
+
+/// Move a file to `dst`, replacing any existing file and allowing cross-volume moves.
+#[allow(unsafe_code)]
+pub fn move_file_replace(src: &Path, dst: &Path) -> Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        MOVEFILE_COPY_ALLOWED, MOVEFILE_REPLACE_EXISTING, MoveFileExW,
+    };
+
+    let src_w = to_wide_null(&src.to_string_lossy());
+    let dst_w = to_wide_null(&dst.to_string_lossy());
+    // SAFETY: Both `src_w` and `dst_w` are valid NUL-terminated UTF-16 strings.
+    let ok = unsafe {
+        MoveFileExW(
+            src_w.as_ptr(),
+            dst_w.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED,
+        )
+    };
+    if ok == 0 {
+        return Err(crate::Error::Io(std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
+/// Send a file to the Windows Recycle Bin without confirmation UI.
+#[allow(unsafe_code)]
+pub fn delete_to_recycle_bin(path: &Path) -> Result<()> {
+    use windows_sys::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW,
+        SHFileOperationW,
+    };
+
+    let abs = std::path::absolute(path)?;
+    let from: Vec<u16> = abs.to_string_lossy().encode_utf16().chain([0, 0]).collect();
+    // SAFETY: `SHFILEOPSTRUCTW` is a plain C struct where zero-initialization is valid.
+    let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.as_ptr();
+    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16;
+
+    // SAFETY: `from` stays alive for the duration of the call, is double-NUL-terminated,
+    // and holds an absolute path as required by `FOF_ALLOWUNDO`.
+    let res = unsafe { SHFileOperationW(&mut op) };
+    if res != 0 {
+        return Err(crate::Error::Io(std::io::Error::from_raw_os_error(res)));
+    }
+    if op.fAnyOperationsAborted != 0 {
+        return Err(crate::Error::Io(std::io::Error::other(format!(
+            "move to Recycle Bin was aborted for '{}'",
+            abs.display()
+        ))));
+    }
+    Ok(())
+}
+
+/// Delete a file permanently or send it to the Windows Recycle Bin.
+pub fn delete_file(path: &Path, use_recycle_bin: bool) -> Result<()> {
+    if use_recycle_bin {
+        delete_to_recycle_bin(path)
+    } else {
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
 }
 
 /// Reject a manifest-supplied name that could escape the directory it will be
@@ -174,5 +273,35 @@ mod path_guard_tests {
                 "{good} should be allowed"
             );
         }
+    }
+
+    #[test]
+    fn expand_env_and_tilde_expands_home_and_userprofile() {
+        let home = dirs::home_dir().expect("home dir");
+        assert_eq!(expand_env_and_tilde("~").unwrap(), home);
+        assert_eq!(
+            expand_env_and_tilde("~/scoop/cache").unwrap(),
+            home.join("scoop").join("cache")
+        );
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            assert_eq!(
+                expand_env_and_tilde(r"%USERPROFILE%\scoop\cache").unwrap(),
+                PathBuf::from(profile).join("scoop").join("cache")
+            );
+        }
+    }
+
+    #[test]
+    fn move_file_replace_moves_and_overwrites_existing_dest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src.bin");
+        let dst = tmp.path().join("dst.bin");
+        std::fs::write(&src, b"new").unwrap();
+        std::fs::write(&dst, b"old").unwrap();
+
+        move_file_replace(&src, &dst).unwrap();
+
+        assert!(!src.exists());
+        assert_eq!(std::fs::read(&dst).unwrap(), b"new");
     }
 }

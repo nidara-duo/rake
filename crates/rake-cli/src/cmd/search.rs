@@ -4,7 +4,6 @@ use comfy_table::presets::NOTHING;
 use comfy_table::{Attribute, Cell, Color, Table};
 use rake_core::operations::query;
 use rake_core::session::Session;
-use rake_domain::package::PackageStatus;
 
 /// Search available packages from synced buckets
 #[derive(Debug, Parser)]
@@ -22,7 +21,6 @@ pub struct Args {
 }
 
 pub fn execute(args: Args, session: &Session) -> Result<()> {
-    let installed = query::query_installed(session)?;
     let matches = query::search_synced(session, &args.query, args.explicit, args.with_description)?;
 
     if matches.is_empty() {
@@ -34,20 +32,8 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
         return Ok(());
     }
 
-    let installed_map: std::collections::HashMap<String, (String, bool)> = installed
-        .into_iter()
-        .filter(|p| matches!(p.status, PackageStatus::Installed(_)))
-        .filter_map(|p| {
-            let state = match &p.status {
-                PackageStatus::Installed(s) => s,
-                _ => return None,
-            };
-            Some((
-                p.name().to_ascii_lowercase(),
-                (state.version.clone(), state.held),
-            ))
-        })
-        .collect();
+    let matched_names: Vec<&str> = matches.iter().map(|m| m.name.as_str()).collect();
+    let installed_map = query::installed_info_for_names(session, &matched_names)?;
 
     let mut table = Table::new();
     table.load_style(NOTHING);
@@ -58,23 +44,22 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
     table.set_header(header);
 
     for m in &matches {
-        let pkg = &m.package;
-        let name_lower = pkg.name().to_ascii_lowercase();
+        let name_lower = m.name.to_ascii_lowercase();
         let installed_info = installed_map.get(&name_lower);
 
         let name_cell = match installed_info {
-            Some(_) => Cell::new(pkg.name()).fg(Color::Blue),
-            None => Cell::new(pkg.name()),
+            Some(_) => Cell::new(&m.name).fg(Color::Blue),
+            None => Cell::new(&m.name),
         };
 
         let version_cell = match installed_info {
-            Some((installed_ver, _held)) if installed_ver == pkg.version() => {
-                Cell::new(pkg.version()).add_attribute(Attribute::Dim)
+            Some((installed_ver, _held)) if installed_ver == &m.version => {
+                Cell::new(&m.version).add_attribute(Attribute::Dim)
             }
             Some((installed_ver, _held)) => {
-                Cell::new(format!("{} [installed: {}]", pkg.version(), installed_ver))
+                Cell::new(format!("{} [installed: {}]", m.version, installed_ver))
             }
-            None => Cell::new(pkg.version()),
+            None => Cell::new(&m.version),
         };
 
         let bins_cell = if m.matched_bins.is_empty() {
@@ -92,7 +77,7 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
         table.add_row(vec![
             name_cell,
             version_cell,
-            Cell::new(pkg.bucket()),
+            Cell::new(&m.bucket),
             bins_cell,
             info_cell,
         ]);

@@ -1,8 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use walkdir::WalkDir;
-
 use crate::Result;
 use rake_domain::manifest::Manifest;
 
@@ -152,26 +150,74 @@ impl Bucket {
         crate::infra::json::read(&path).ok()
     }
 
-    pub fn manifest_paths(&self) -> Vec<PathBuf> {
+    pub(crate) fn manifest_dir(&self) -> PathBuf {
         let bucket_dir = self.path.join("bucket");
-        let search_dir = if bucket_dir.exists() {
+        if bucket_dir.is_dir() {
             bucket_dir
         } else {
             self.path.clone()
+        }
+    }
+
+    pub fn manifest_paths(&self) -> Vec<PathBuf> {
+        let bucket_dir = self.path.join("bucket");
+        let is_flat = !bucket_dir.is_dir();
+        let search_dir = if is_flat {
+            self.path.clone()
+        } else {
+            bucket_dir
         };
 
-        WalkDir::new(&search_dir)
-            .max_depth(2)
-            .into_iter()
-            .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_file())
-            .filter(|e| {
-                e.path().extension().is_some_and(|ext| ext == "json")
-                    && e.file_name() != "package.json"
-            })
-            .map(|e| e.path().to_owned())
-            .collect()
+        let Ok(entries) = std::fs::read_dir(&search_dir) else {
+            return Vec::new();
+        };
+
+        let mut paths = Vec::new();
+        for entry in entries.filter_map(|e| e.ok()) {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            let path = entry.path();
+            if ft.is_file() {
+                if is_manifest_json(&path) {
+                    paths.push(path);
+                }
+            } else if ft.is_dir() {
+                if is_flat {
+                    let name = entry.file_name();
+                    let name_lossy = name.to_string_lossy();
+                    if matches!(
+                        name_lossy.to_ascii_lowercase().as_str(),
+                        ".git" | "deprecated" | "bin" | "scripts"
+                    ) {
+                        continue;
+                    }
+                }
+                if let Ok(sub_entries) = std::fs::read_dir(&path) {
+                    for sub in sub_entries.filter_map(|e| e.ok()) {
+                        let Ok(sub_ft) = sub.file_type() else {
+                            continue;
+                        };
+                        if sub_ft.is_file() {
+                            let sub_path = sub.path();
+                            if is_manifest_json(&sub_path) {
+                                paths.push(sub_path);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        paths
     }
+}
+
+fn is_manifest_json(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        && path
+            .file_name()
+            .is_some_and(|name| !name.eq_ignore_ascii_case("package.json"))
 }
 
 pub fn added_buckets(session: &crate::session::Session) -> Result<Vec<Bucket>> {

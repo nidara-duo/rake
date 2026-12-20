@@ -19,6 +19,7 @@ pub(crate) mod installer;
 pub mod query;
 #[cfg(feature = "experimental-lifecycle")]
 pub mod reset;
+pub(crate) mod search_index;
 pub mod self_update;
 pub mod sift;
 pub mod status;

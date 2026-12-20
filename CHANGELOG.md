@@ -23,6 +23,10 @@ Scoop root belongs here.
 - `rake sift` without `<DEST>` now defaults to in-place deduplication of the Scoop cache directory when `sift.dest_dir` is unset, instead of exiting with an error.
 - Forwarded `experimental-lifecycle` from `rake-cli` to `rake-core` and gated lifecycle-only dependencies (`sevenz-rust2`, `tar`, `flate2`, `bzip2`, `xz2`, `junction`, full `zip` codecs, and nested `rake-shim-bin` builds) behind it; default builds trim `zip` to pure-Rust `deflate-flate2-zlib-rs`, removing `zstd-sys` and `lzma-sys` C libraries from the default binary.
 
+### Performance
+
+- `rake search` now uses a per-bucket search index cached under `%LOCALAPPDATA%\rake\search-index\` (invalidated by `.git/HEAD`, `.git/index`, and manifest directory mtime), parallel manifest-level Rayon scanning with lightweight JSON parsing and byte prefiltering for live scans, direct `read_dir` enumeration in `Bucket::manifest_paths`, and targeted installed-app lookups.
+
 ## [0.2.2]
 
 Release 0.2.2: fixes Windows Recycle Bin deletion in `rake sift` when paths carry a `\\?\` verbatim prefix.

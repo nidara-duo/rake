@@ -9,8 +9,8 @@ use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use rake_domain::sift::{
-    SiftArtifact, SiftEntry, SiftSelectBy, SiftTransferMode, compare_artifacts, parse_artifact,
-    pick_newest_index,
+    SiftArtifact, SiftEntry, SiftSelectBy, SiftTransferMode, compare_artifacts, is_same_version,
+    parse_artifact, pick_newest_index,
 };
 
 use crate::Result;
@@ -221,13 +221,14 @@ pub fn sift_cache(options: &SiftOptions) -> Result<SiftReport> {
     };
     stats.dest_scanned = dest_groups.values().map(Vec::len).sum();
 
-    // 1. Deduplicate cache_dir and optionally sync newest artifact per package to dest_dir.
+    // 1. Deduplicate cache_dir and optionally sync newest version per package to dest_dir.
     for (pkg, items) in &cache_groups {
-        let newest_idx = pick_newest_index(items, options.select_by);
-        let newest = &items[newest_idx];
+        let cache_winner = &items[pick_newest_index(items, options.select_by)];
+        let mut keep_items = Vec::new();
 
-        for (i, item) in items.iter().enumerate() {
-            if i == newest_idx {
+        for item in items {
+            if is_same_version(&item.version, &cache_winner.version) {
+                keep_items.push(item);
                 continue;
             }
             actions.push(SiftAction::DeletedCache {
@@ -261,24 +262,23 @@ pub fn sift_cache(options: &SiftOptions) -> Result<SiftReport> {
         };
 
         let dest_items = dest_groups.remove(pkg).unwrap_or_default();
-        let dest_newest = (!dest_items.is_empty())
+        let dest_winner = (!dest_items.is_empty())
             .then(|| &dest_items[pick_newest_index(&dest_items, options.select_by)]);
 
         // Never downgrade a strictly newer version already present in dest_dir.
-        if let Some(dn) = dest_newest
-            && !(dn.entry.name.eq_ignore_ascii_case(&newest.entry.name)
-                && dn.entry.size == newest.entry.size)
-            && compare_artifacts(dn, newest, options.select_by) == Ordering::Greater
+        if let Some(dn) = dest_winner
+            && !is_same_version(&dn.version, &cache_winner.version)
+            && compare_artifacts(dn, cache_winner, options.select_by) == Ordering::Greater
         {
             actions.push(SiftAction::SkippedDestNewer {
                 dest_name: dn.entry.name.clone(),
-                cache_name: newest.entry.name.clone(),
+                cache_name: cache_winner.entry.name.clone(),
             });
             stats.skipped_dest_newer += 1;
 
             if options.dedupe_dest {
                 for d in &dest_items {
-                    if d.entry.name.eq_ignore_ascii_case(&dn.entry.name) {
+                    if is_same_version(&d.version, &dn.version) {
                         continue;
                     }
                     remove_dest_file(
@@ -293,76 +293,33 @@ pub fn sift_cache(options: &SiftOptions) -> Result<SiftReport> {
             continue;
         }
 
-        let target_path = dest_root.join(&newest.entry.name);
-        let already_same = dest_items.iter().any(|d| {
-            d.entry.name.eq_ignore_ascii_case(&newest.entry.name)
-                && d.entry.size == newest.entry.size
-        });
+        let mut all_transfers_ok = true;
+        for newest in &keep_items {
+            let target_path = dest_root.join(&newest.entry.name);
+            let existing_same_name = dest_items
+                .iter()
+                .find(|d| d.entry.name.eq_ignore_ascii_case(&newest.entry.name));
 
-        let mut transfer_ok = true;
-        if already_same {
-            stats.skipped_same += 1;
-            if options.transfer_mode == SiftTransferMode::Move {
-                actions.push(SiftAction::RemovedDuplicateCache {
-                    name: newest.entry.name.clone(),
-                    size: newest.entry.size,
-                    recycled: options.use_recycle_bin,
-                });
-                if options.dry_run {
-                    stats.cache_deleted += 1;
-                    stats.freed_bytes += newest.entry.size;
-                } else {
-                    match fs::delete_file(&newest.entry.full_path, options.use_recycle_bin) {
-                        Ok(()) => {
-                            remove_sidecar_txt(&newest.entry.full_path, options.use_recycle_bin);
-                            stats.cache_deleted += 1;
-                            stats.freed_bytes += newest.entry.size;
-                        }
-                        Err(e) => {
-                            actions.push(SiftAction::Error {
-                                path: newest.entry.full_path.clone(),
-                                message: e.to_string(),
-                            });
-                            stats.errors += 1;
-                        }
-                    }
-                }
-            }
-        } else {
-            match options.transfer_mode {
-                SiftTransferMode::Copy => {
-                    actions.push(SiftAction::Copied {
+            if existing_same_name.is_some_and(|d| d.entry.size == newest.entry.size) {
+                stats.skipped_same += 1;
+                if options.transfer_mode == SiftTransferMode::Move {
+                    actions.push(SiftAction::RemovedDuplicateCache {
                         name: newest.entry.name.clone(),
                         size: newest.entry.size,
+                        recycled: options.use_recycle_bin,
                     });
                     if options.dry_run {
-                        stats.copied += 1;
+                        stats.cache_deleted += 1;
+                        stats.freed_bytes += newest.entry.size;
                     } else {
-                        match std::fs::copy(&newest.entry.full_path, &target_path) {
-                            Ok(_) => stats.copied += 1,
-                            Err(e) => {
-                                actions.push(SiftAction::Error {
-                                    path: newest.entry.full_path.clone(),
-                                    message: e.to_string(),
-                                });
-                                stats.errors += 1;
-                                transfer_ok = false;
-                            }
-                        }
-                    }
-                }
-                SiftTransferMode::Move => {
-                    actions.push(SiftAction::Moved {
-                        name: newest.entry.name.clone(),
-                        size: newest.entry.size,
-                    });
-                    if options.dry_run {
-                        stats.moved += 1;
-                    } else {
-                        match fs::move_file_replace(&newest.entry.full_path, &target_path) {
+                        match fs::delete_file(&newest.entry.full_path, options.use_recycle_bin) {
                             Ok(()) => {
-                                remove_sidecar_txt(&newest.entry.full_path, false);
-                                stats.moved += 1;
+                                remove_sidecar_txt(
+                                    &newest.entry.full_path,
+                                    options.use_recycle_bin,
+                                );
+                                stats.cache_deleted += 1;
+                                stats.freed_bytes += newest.entry.size;
                             }
                             Err(e) => {
                                 actions.push(SiftAction::Error {
@@ -370,7 +327,62 @@ pub fn sift_cache(options: &SiftOptions) -> Result<SiftReport> {
                                     message: e.to_string(),
                                 });
                                 stats.errors += 1;
-                                transfer_ok = false;
+                            }
+                        }
+                    }
+                }
+            } else if let Some(existing) = existing_same_name
+                && existing.entry.last_write_time > newest.entry.last_write_time
+            {
+                actions.push(SiftAction::SkippedDestNewer {
+                    dest_name: existing.entry.name.clone(),
+                    cache_name: newest.entry.name.clone(),
+                });
+                stats.skipped_dest_newer += 1;
+            } else {
+                match options.transfer_mode {
+                    SiftTransferMode::Copy => {
+                        actions.push(SiftAction::Copied {
+                            name: newest.entry.name.clone(),
+                            size: newest.entry.size,
+                        });
+                        if options.dry_run {
+                            stats.copied += 1;
+                        } else {
+                            match std::fs::copy(&newest.entry.full_path, &target_path) {
+                                Ok(_) => stats.copied += 1,
+                                Err(e) => {
+                                    actions.push(SiftAction::Error {
+                                        path: newest.entry.full_path.clone(),
+                                        message: e.to_string(),
+                                    });
+                                    stats.errors += 1;
+                                    all_transfers_ok = false;
+                                }
+                            }
+                        }
+                    }
+                    SiftTransferMode::Move => {
+                        actions.push(SiftAction::Moved {
+                            name: newest.entry.name.clone(),
+                            size: newest.entry.size,
+                        });
+                        if options.dry_run {
+                            stats.moved += 1;
+                        } else {
+                            match fs::move_file_replace(&newest.entry.full_path, &target_path) {
+                                Ok(()) => {
+                                    remove_sidecar_txt(&newest.entry.full_path, false);
+                                    stats.moved += 1;
+                                }
+                                Err(e) => {
+                                    actions.push(SiftAction::Error {
+                                        path: newest.entry.full_path.clone(),
+                                        message: e.to_string(),
+                                    });
+                                    stats.errors += 1;
+                                    all_transfers_ok = false;
+                                }
                             }
                         }
                     }
@@ -378,9 +390,9 @@ pub fn sift_cache(options: &SiftOptions) -> Result<SiftReport> {
             }
         }
 
-        if options.dedupe_dest && transfer_ok {
+        if options.dedupe_dest && all_transfers_ok {
             for d in &dest_items {
-                if d.entry.name.eq_ignore_ascii_case(&newest.entry.name) {
+                if is_same_version(&d.version, &cache_winner.version) {
                     continue;
                 }
                 remove_dest_file(
@@ -400,9 +412,9 @@ pub fn sift_cache(options: &SiftOptions) -> Result<SiftReport> {
             if items.len() <= 1 {
                 continue;
             }
-            let newest_idx = pick_newest_index(items, options.select_by);
-            for (i, d) in items.iter().enumerate() {
-                if i == newest_idx {
+            let winner = &items[pick_newest_index(items, options.select_by)];
+            for d in items {
+                if is_same_version(&d.version, &winner.version) {
                     continue;
                 }
                 remove_dest_file(
@@ -635,5 +647,116 @@ mod tests {
         assert!(!sb.cache.join("app#1.0.0#aaa.txt").exists());
         assert!(!sb.cache.join("app#2.0.0#bbb.txt").exists());
         assert!(sb.dest.join("app#2.0.0#bbb.zip").exists());
+    }
+
+    #[test]
+    fn keeps_all_hashes_of_latest_version_in_cache_only_mode() {
+        let sb = Sandbox::new();
+        sb.write_cache("bun#1.4.0#111.exe", "old-x64");
+        sb.write_cache("bun#1.4.0#222.exe", "old-baseline");
+        sb.write_cache("bun#1.5.0#aaa.exe", "new-x64");
+        sb.write_cache("bun#1.5.0#bbb.exe", "new-baseline");
+
+        let opts = SiftOptions {
+            cache_dir: sb.cache.clone(),
+            dest_dir: None,
+            transfer_mode: SiftTransferMode::Move,
+            select_by: SiftSelectBy::Version,
+            use_recycle_bin: false,
+            dedupe_dest: true,
+            dry_run: false,
+        };
+        let report = sift_cache(&opts).unwrap();
+
+        assert_eq!(report.stats.errors, 0);
+        assert_eq!(report.stats.cache_scanned, 4);
+        assert_eq!(report.stats.cache_deleted, 2);
+        assert!(!sb.cache.join("bun#1.4.0#111.exe").exists());
+        assert!(!sb.cache.join("bun#1.4.0#222.exe").exists());
+        assert!(sb.cache.join("bun#1.5.0#aaa.exe").exists());
+        assert!(sb.cache.join("bun#1.5.0#bbb.exe").exists());
+    }
+
+    #[test]
+    fn syncs_all_hashes_of_latest_version_to_dest_and_dedupes_older() {
+        // Move mode: one 1.5.0 file already exists in dest with identical size;
+        // the second 1.5.0 file must still be moved and both kept in dest.
+        let sb_move = Sandbox::new();
+        sb_move.write_cache("bun#1.4.0#111.zip", "old");
+        sb_move.write_cache("bun#1.5.0#aaa.zip", "x64");
+        sb_move.write_cache("bun#1.5.0#bbb.zip", "baseline");
+        sb_move.write_dest("bun#1.4.0#111.zip", "old");
+        sb_move.write_dest("bun#1.5.0#aaa.zip", "x64");
+
+        let report = sift_cache(&sb_move.opts(SiftTransferMode::Move, false)).unwrap();
+
+        assert_eq!(report.stats.errors, 0);
+        assert_eq!(report.stats.cache_deleted, 2); // old 1.4.0 + duplicate aaa.zip
+        assert_eq!(report.stats.moved, 1); // bbb.zip moved
+        assert_eq!(report.stats.skipped_same, 1); // aaa.zip already synced
+        assert_eq!(report.stats.dest_deleted, 1); // old 1.4.0 in dest
+        assert!(!sb_move.cache.join("bun#1.4.0#111.zip").exists());
+        assert!(!sb_move.cache.join("bun#1.5.0#aaa.zip").exists());
+        assert!(!sb_move.cache.join("bun#1.5.0#bbb.zip").exists());
+        assert!(!sb_move.dest.join("bun#1.4.0#111.zip").exists());
+        assert!(sb_move.dest.join("bun#1.5.0#aaa.zip").exists());
+        assert!(sb_move.dest.join("bun#1.5.0#bbb.zip").exists());
+
+        // Copy mode: both latest files remain in cache AND exist in dest.
+        let sb_copy = Sandbox::new();
+        sb_copy.write_cache("bun#1.4.0#111.zip", "old");
+        sb_copy.write_cache("bun#1.5.0#aaa.zip", "x64");
+        sb_copy.write_cache("bun#1.5.0#bbb.zip", "baseline");
+        sb_copy.write_dest("bun#1.4.0#111.zip", "old");
+        sb_copy.write_dest("bun#1.5.0#aaa.zip", "x64");
+
+        let report = sift_cache(&sb_copy.opts(SiftTransferMode::Copy, false)).unwrap();
+
+        assert_eq!(report.stats.errors, 0);
+        assert_eq!(report.stats.cache_deleted, 1);
+        assert_eq!(report.stats.copied, 1);
+        assert_eq!(report.stats.skipped_same, 1);
+        assert_eq!(report.stats.dest_deleted, 1);
+        assert!(!sb_copy.cache.join("bun#1.4.0#111.zip").exists());
+        assert!(sb_copy.cache.join("bun#1.5.0#aaa.zip").exists());
+        assert!(sb_copy.cache.join("bun#1.5.0#bbb.zip").exists());
+        assert!(!sb_copy.dest.join("bun#1.4.0#111.zip").exists());
+        assert!(sb_copy.dest.join("bun#1.5.0#aaa.zip").exists());
+        assert!(sb_copy.dest.join("bun#1.5.0#bbb.zip").exists());
+    }
+
+    #[test]
+    fn dest_only_dedupe_keeps_all_hashes_of_latest_version() {
+        let sb = Sandbox::new();
+        sb.write_dest("bun#1.4.0#111.zip", "old");
+        sb.write_dest("bun#1.5.0#aaa.zip", "x64");
+        sb.write_dest("bun#1.5.0#bbb.zip", "baseline");
+
+        let report = sift_cache(&sb.opts(SiftTransferMode::Move, false)).unwrap();
+
+        assert_eq!(report.stats.errors, 0);
+        assert_eq!(report.stats.dest_deleted, 1);
+        assert!(!sb.dest.join("bun#1.4.0#111.zip").exists());
+        assert!(sb.dest.join("bun#1.5.0#aaa.zip").exists());
+        assert!(sb.dest.join("bun#1.5.0#bbb.zip").exists());
+    }
+
+    #[test]
+    fn dest_newer_keeps_all_hashes_of_newer_dest_version() {
+        let sb = Sandbox::new();
+        sb.write_cache("bun#1.4.0#111.zip", "older");
+        sb.write_dest("bun#1.3.0#000.zip", "ancient");
+        sb.write_dest("bun#1.5.0#aaa.zip", "x64");
+        sb.write_dest("bun#1.5.0#bbb.zip", "baseline");
+
+        let report = sift_cache(&sb.opts(SiftTransferMode::Move, false)).unwrap();
+
+        assert_eq!(report.stats.errors, 0);
+        assert_eq!(report.stats.skipped_dest_newer, 1);
+        assert_eq!(report.stats.dest_deleted, 1);
+        assert!(sb.cache.join("bun#1.4.0#111.zip").exists());
+        assert!(!sb.dest.join("bun#1.3.0#000.zip").exists());
+        assert!(sb.dest.join("bun#1.5.0#aaa.zip").exists());
+        assert!(sb.dest.join("bun#1.5.0#bbb.zip").exists());
     }
 }

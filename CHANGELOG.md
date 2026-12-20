@@ -7,6 +7,22 @@ Each release section lists the user-visible effect, not the commits that
 produced it. Anything that changes behaviour, output, or the on-disk layout of a
 Scoop root belongs here.
 
+## [Unreleased]
+
+### Added
+
+- `rake checkup` now checks whether Scoop itself is installed (`<root>\apps\scoop\current`) and reports an error with the install command when missing.
+- Documented Scoop as an explicit prerequisite in `readme.md`, `language/readme_cn.md`, `rake --help`, and added a non-fatal warning in `scripts/bootstrap.ps1`.
+
+### Fixed
+
+- `rake sift` now keeps and syncs all artifacts matching a package's latest version (fixing multi-URL Scoop packages like `bun` whose archives share the same version with different URL hashes).
+
+### Changed
+
+- `rake sift` without `<DEST>` now defaults to in-place deduplication of the Scoop cache directory when `sift.dest_dir` is unset, instead of exiting with an error.
+- Forwarded `experimental-lifecycle` from `rake-cli` to `rake-core` and gated lifecycle-only dependencies (`sevenz-rust2`, `tar`, `flate2`, `bzip2`, `xz2`, `junction`, full `zip` codecs, and nested `rake-shim-bin` builds) behind it; default builds trim `zip` to pure-Rust `deflate-flate2-zlib-rs`, removing `zstd-sys` and `lzma-sys` C libraries from the default binary.
+
 ## [0.2.2]
 
 Release 0.2.2: fixes Windows Recycle Bin deletion in `rake sift` when paths carry a `\\?\` verbatim prefix.

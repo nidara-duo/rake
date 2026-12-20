@@ -43,10 +43,10 @@ impl From<SelectByArg> for SiftSelectBy {
 /// Deduplicate Scoop cache and optionally sync newest archives to a destination folder
 #[derive(Debug, Parser)]
 pub struct Args {
-    /// Destination archive directory (overrides sift.dest_dir setting)
+    /// Destination archive directory (overrides sift.dest_dir; defaults to cleaning cache_dir in place when unset)
     pub dest: Option<String>,
 
-    /// Only remove old versions from cache_dir (no destination archive folder)
+    /// Only deduplicate cache_dir in place (ignores sift.dest_dir setting)
     #[arg(long, conflicts_with = "dest")]
     pub cache_only: bool,
 
@@ -87,6 +87,18 @@ pub struct Args {
     pub dedupe_dest: Option<bool>,
 }
 
+fn resolve_dest_dir(args: &Args, cfg_dest_dir: &str) -> Result<Option<PathBuf>> {
+    if args.cache_only {
+        Ok(None)
+    } else if let Some(raw) = args.dest.as_deref() {
+        Ok(Some(fs::expand_env_and_tilde(raw)?))
+    } else if !cfg_dest_dir.trim().is_empty() {
+        Ok(Some(fs::expand_env_and_tilde(cfg_dest_dir)?))
+    } else {
+        Ok(None)
+    }
+}
+
 pub fn execute(args: Args, session: &Session) -> Result<()> {
     let loaded = rake_core::settings::load()?;
     for warning in loaded.warnings() {
@@ -103,17 +115,7 @@ pub fn execute(args: Args, session: &Session) -> Result<()> {
             .unwrap_or_else(|| PathBuf::from("cache")),
     };
 
-    let dest_dir = if args.cache_only {
-        None
-    } else if let Some(raw) = args.dest.as_deref() {
-        Some(fs::expand_env_and_tilde(raw)?)
-    } else if !cfg.dest_dir.trim().is_empty() {
-        Some(fs::expand_env_and_tilde(&cfg.dest_dir)?)
-    } else {
-        bail!(
-            "no destination directory specified.\n  Pass <DEST>, configure a default with `rake settings set sift.dest_dir <PATH>`, or use `--cache-only`."
-        );
-    };
+    let dest_dir = resolve_dest_dir(&args, &cfg.dest_dir)?;
 
     let options = SiftOptions {
         cache_dir,
@@ -269,5 +271,25 @@ mod tests {
         assert_eq!(c.dedupe_dest, Some(false));
 
         assert!(Args::try_parse_from(["sift", "--cache-only", r"D:\Zips"]).is_err());
+    }
+
+    #[test]
+    fn resolves_unset_dest_dir_to_in_place_cache_only() {
+        let bare = Args::try_parse_from(["sift"]).unwrap();
+        assert_eq!(resolve_dest_dir(&bare, "").unwrap(), None);
+        assert_eq!(resolve_dest_dir(&bare, "   ").unwrap(), None);
+        assert_eq!(
+            resolve_dest_dir(&bare, r"D:\Zips").unwrap(),
+            Some(PathBuf::from(r"D:\Zips"))
+        );
+
+        let explicit = Args::try_parse_from(["sift", r"E:\Archives"]).unwrap();
+        assert_eq!(
+            resolve_dest_dir(&explicit, r"D:\Zips").unwrap(),
+            Some(PathBuf::from(r"E:\Archives"))
+        );
+
+        let cache_only = Args::try_parse_from(["sift", "--cache-only"]).unwrap();
+        assert_eq!(resolve_dest_dir(&cache_only, r"D:\Zips").unwrap(), None);
     }
 }

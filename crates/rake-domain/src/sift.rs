@@ -172,6 +172,11 @@ pub fn compare_artifacts(a: &SiftArtifact, b: &SiftArtifact, select_by: SiftSele
     }
 }
 
+/// Return `true` when two Scoop version strings represent the same version.
+pub fn is_same_version(a: &str, b: &str) -> bool {
+    crate::version::compare_versions(a, b) == Ordering::Equal
+}
+
 /// Return the index of the newest artifact in a non-empty slice.
 pub fn pick_newest_index(items: &[SiftArtifact], select_by: SiftSelectBy) -> usize {
     let mut best = 0usize;
@@ -181,6 +186,24 @@ pub fn pick_newest_index(items: &[SiftArtifact], select_by: SiftSelectBy) -> usi
         }
     }
     best
+}
+
+/// Return the indices of every artifact matching the newest version in `items`.
+///
+/// Multi-URL Scoop manifests (such as `bun`, which downloads both `x64` and
+/// `x64-baseline` archives under the same version with different URL hashes)
+/// store multiple cache files for the same version; all of them must be kept.
+#[allow(dead_code)]
+pub fn newest_version_indices(items: &[SiftArtifact], select_by: SiftSelectBy) -> Vec<usize> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let winner = &items[pick_newest_index(items, select_by)];
+    items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| is_same_version(&item.version, &winner.version).then_some(i))
+        .collect()
 }
 
 #[cfg(test)]
@@ -269,5 +292,24 @@ mod tests {
             ),
             0
         );
+    }
+
+    #[test]
+    fn newest_version_indices_keeps_all_files_of_latest_version() {
+        let items = [
+            parse_artifact(&make_entry("bun#1.4.0#111.zip", 10, 50)).unwrap(),
+            parse_artifact(&make_entry("bun#1.4.0#222.zip", 10, 60)).unwrap(),
+            parse_artifact(&make_entry("bun#1.5.0#aaa.zip", 10, 10)).unwrap(),
+            parse_artifact(&make_entry("bun#1.5.0#bbb.zip", 10, 20)).unwrap(),
+        ];
+        assert_eq!(
+            newest_version_indices(&items, SiftSelectBy::Version),
+            vec![2, 3]
+        );
+        assert_eq!(
+            newest_version_indices(&items, SiftSelectBy::Mtime),
+            vec![0, 1]
+        );
+        assert!(newest_version_indices(&[], SiftSelectBy::Version).is_empty());
     }
 }

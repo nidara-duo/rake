@@ -7,7 +7,9 @@ Each release section lists the user-visible effect, not the commits that
 produced it. Anything that changes behaviour, output, or the on-disk layout of a
 Scoop root belongs here.
 
-## [Unreleased]
+## [0.2.3]
+
+Release 0.2.3: dramatically speeds up `rake search` with a per-bucket search index, fixes multi-file packages (such as `bun`) and unset `dest_dir` default in `rake sift`, trims default binary dependencies by gating lifecycle codecs/shims behind `experimental-lifecycle`, adds explicit Scoop prerequisite checks, and moves `rake info` size metrics after `Notes`.
 
 ### Added
 

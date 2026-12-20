@@ -20,6 +20,7 @@ Scoop root belongs here.
 
 ### Changed
 
+- `rake info` now prints all instant package metadata and flushes stdout before concurrently fetching `Download size` and calculating `Installed size`, rendering the size block after `Notes` separated by a blank line.
 - `rake sift` without `<DEST>` now defaults to in-place deduplication of the Scoop cache directory when `sift.dest_dir` is unset, instead of exiting with an error.
 - Forwarded `experimental-lifecycle` from `rake-cli` to `rake-core` and gated lifecycle-only dependencies (`sevenz-rust2`, `tar`, `flate2`, `bzip2`, `xz2`, `junction`, full `zip` codecs, and nested `rake-shim-bin` builds) behind it; default builds trim `zip` to pure-Rust `deflate-flate2-zlib-rs`, removing `zstd-sys` and `lzma-sys` C libraries from the default binary.
 

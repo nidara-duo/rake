@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::Path;
 
 use anyhow::Result;
@@ -145,43 +146,6 @@ pub async fn execute(args: Args, session: &Session) -> Result<()> {
                 print_field("Manifest", &path.display().to_string());
             }
         }
-        if show_size {
-            let urls = download::resolve_urls(pkg, arch);
-            let mut cached_count = 0usize;
-            let mut cached_bytes = 0u64;
-            for url in &urls {
-                if let Some(cache_path) = download::find_cached_file(&cache_root, pkg, url)
-                    && let Ok(meta) = cache_path.metadata()
-                {
-                    cached_count += 1;
-                    cached_bytes += meta.len();
-                }
-            }
-
-            if urls.is_empty() {
-                print_field("Download size", "(none)");
-            } else {
-                let size =
-                    download::calculate_download_size(session, std::slice::from_ref(pkg), arch)
-                        .await?;
-                let formatted = format_download_size(
-                    size.total,
-                    size.estimated,
-                    urls.len(),
-                    cached_count,
-                    cached_bytes,
-                );
-                print_field("Download size", &formatted);
-            }
-
-            if let Some(inst_pkg) = state
-                && let Some(root) = session.config().root_path.as_ref()
-                && let Some(installed_size) =
-                    format_installed_size(root, &cache_root, inst_pkg.name(), inst_pkg.version())
-            {
-                print_field("Installed size", &installed_size);
-            }
-        }
         if args.verbose {
             let urls = download::resolve_urls(pkg, arch);
             if !urls.is_empty() {
@@ -263,6 +227,62 @@ pub async fn execute(args: Args, session: &Session) -> Result<()> {
             let joined = substitute(&notes.as_slice().join("\n"), &substitutions);
             if !joined.is_empty() {
                 print_field("Notes", &joined);
+            }
+        }
+
+        if show_size {
+            let _ = std::io::stdout().flush();
+
+            let urls = download::resolve_urls(pkg, arch);
+            let mut cached_count = 0usize;
+            let mut cached_bytes = 0u64;
+            for url in &urls {
+                if let Some(cache_path) = download::find_cached_file(&cache_root, pkg, url)
+                    && let Ok(meta) = cache_path.metadata()
+                {
+                    cached_count += 1;
+                    cached_bytes += meta.len();
+                }
+            }
+
+            let dl_fut = async {
+                if urls.is_empty() {
+                    Ok("(none)".to_owned())
+                } else {
+                    let size =
+                        download::calculate_download_size(session, std::slice::from_ref(pkg), arch)
+                            .await?;
+                    Ok::<String, rake_core::Error>(format_download_size(
+                        size.total,
+                        size.estimated,
+                        urls.len(),
+                        cached_count,
+                        cached_bytes,
+                    ))
+                }
+            };
+
+            let inst_fut = async {
+                let inst_pkg = state?;
+                let root = session.config().root_path.clone()?;
+                let cache_root = cache_root.clone();
+                let name = inst_pkg.name().to_owned();
+                let version = inst_pkg.version().to_owned();
+                tokio::task::spawn_blocking(move || {
+                    format_installed_size(&root, &cache_root, &name, &version)
+                })
+                .await
+                .ok()
+                .flatten()
+            };
+
+            let (dl_res, installed_size) = tokio::join!(dl_fut, inst_fut);
+            let download_size = dl_res?;
+
+            println!();
+            print_field("Download size", &download_size);
+            if let Some(installed_size) = installed_size {
+                print_field("Installed size", &installed_size);
             }
         }
     }

@@ -7,11 +7,16 @@ pub mod http;
 pub mod install_meta;
 pub mod json;
 /// Application directory layout and installation root paths.
+#[cfg(feature = "experimental-lifecycle")]
 pub mod layout;
+#[cfg(feature = "experimental-lifecycle")]
 pub mod persist;
+#[cfg(feature = "experimental-lifecycle")]
 pub mod scoop_lib;
 pub mod script;
 pub mod self_replace;
+#[cfg(feature = "experimental-lifecycle")]
 pub mod shim;
+#[cfg(feature = "experimental-lifecycle")]
 pub mod shortcut;
 pub mod system;

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     First-time installer for Rake.
 
@@ -226,6 +226,11 @@ function Invoke-Main {
     }
 
     Add-ToPath
+
+    $scoopRoot = if ($env:SCOOP) { $env:SCOOP } else { Join-Path $HOME "scoop" }
+    if (-not (Test-Path (Join-Path $scoopRoot "apps\scoop\current"))) {
+        Write-Host "  WARNING: Scoop was not detected at '$scoopRoot'. Rake is a Scoop companion and requires Scoop: irm get.scoop.sh | iex (https://scoop.sh)" -ForegroundColor Yellow
+    }
 
     Write-Step "Rake installed."
     Write-Host "  Binary: $ExePath"

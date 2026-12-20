@@ -18,6 +18,10 @@ use std::process::Command;
 // same directory would deadlock.
 
 fn main() {
+    if std::env::var_os("CARGO_FEATURE_EXPERIMENTAL_LIFECYCLE").is_none() {
+        return;
+    }
+
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is always set"));
     let manifest_dir =
         PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));

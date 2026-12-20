@@ -49,9 +49,16 @@ Rake 专注于加速 PowerShell 版 Scoop 最慢的只读查询、搜索、状�
 
 - `rake-domain` — 纯领域类型、清单解析和严格的校验规则（完全独立于 I/O 和网络层）。
 - `rake-core` — 核心中枢，负责异步执行、状态管理、包操作和内部事件总线。
-- `rake-cli` — 终端前端，使用 `Clap` 进行参数解析，结合 `Indicatif` 提供美观的交互式进度条。
+- `rake-cli` — 终端前端，使用 `Clap` 进行参数解析（`Indicatif` 进度条仅在启用 `--features experimental-lifecycle` 时编译）。
 - `rake-hash` — 高效的文件哈希计算后端。
-- `rake-shim-bin` — 超轻量级的 Windows 可执行文件模板，用于低开销的应用 shim。
+- `rake-shim-bin` — 超轻量级的 Windows 可执行文件模板，用于低开销的应用 shim（仅在启用 `--features experimental-lifecycle` 时内嵌）。
+
+---
+
+## 📋 前置条件
+
+- **Windows 10 / 11**（`x86_64`、`i686` 或 `aarch64`）。
+- 已安装 **[Scoop](https://scoop.sh/)**（`irm get.scoop.sh | iex`）— Rake 是现有 Scoop 安装的伴侣工具，直接共享其根目录、软件源、配置与下载缓存，并将包安装与更新继续交给 `scoop`。
 
 ---
 

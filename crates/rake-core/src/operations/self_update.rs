@@ -24,7 +24,6 @@ use rake_domain::version::compare_versions;
 use std::os::windows::process::CommandExt;
 
 use crate::Result;
-use crate::infra::archive::{ArchiveFormat, ArchiveService, NativeArchive};
 use crate::infra::env;
 use crate::infra::fs;
 use crate::infra::self_replace;
@@ -382,9 +381,13 @@ async fn fetch_release_payload(
         .tempdir()
         .map_err(|e| crate::Error::Io(std::io::Error::other(format!("temp dir: {e}"))))?;
 
-    NativeArchive::new(None)
-        .extract(&archive, extracted.path(), ArchiveFormat::Zip)
-        .await?;
+    tokio::task::spawn_blocking({
+        let archive = archive.clone();
+        let dest = extracted.path().to_path_buf();
+        move || crate::infra::archive::extract_zip_native(&archive, &dest)
+    })
+    .await
+    .map_err(|e| crate::Error::Archive(e.to_string()))??;
 
     let exe = extracted.path().join("rake.exe");
     if !exe.is_file() {

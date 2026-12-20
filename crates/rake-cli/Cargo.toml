@@ -8,7 +8,7 @@ description = "Rake CLI binary"
 
 [features]
 default = []
-experimental-lifecycle = ["dep:indicatif"]
+experimental-lifecycle = ["dep:indicatif", "rake-core/experimental-lifecycle"]
 
 [dependencies]
 rake-core = { path = "../rake-core" }

@@ -46,7 +46,7 @@ mod which;
 #[command(
     name = "rake",
     version = env!("CARGO_PKG_VERSION"),
-    about = "Fast, safe Scoop companion for Windows",
+    about = "Fast, safe Scoop companion for Windows (requires Scoop)",
     subcommand_required = true,
     arg_required_else_help = true,
     max_term_width = 100

@@ -1,9 +1,12 @@
 use std::path::Path;
 
+#[cfg(feature = "experimental-lifecycle")]
 use super::sevenz::{find_7z, run_7z};
+#[cfg(feature = "experimental-lifecycle")]
 use super::staging::StagedExtraction;
 use crate::Result;
 
+#[cfg(feature = "experimental-lifecycle")]
 pub(super) fn extract_zip(
     src: &Path,
     dest: &Path,
@@ -33,7 +36,7 @@ pub(super) fn extract_zip(
     }
 }
 
-fn extract_zip_native(src: &Path, dest: &Path) -> Result<()> {
+pub(crate) fn extract_zip_native(src: &Path, dest: &Path) -> Result<()> {
     let file = std::fs::File::open(src)?;
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| crate::Error::Archive(format!("zip: {}", e)))?;

@@ -1,3 +1,4 @@
+#[cfg(feature = "experimental-lifecycle")]
 use std::path::Path;
 
 use crate::Result;
@@ -23,6 +24,7 @@ pub fn quote_powershell_string(s: &str) -> String {
 ///
 /// Determines whether `$dir` is bound to the concrete version directory or the
 /// `current` junction (`lib/install.ps1:54-69`).
+#[cfg(feature = "experimental-lifecycle")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookPhase {
     /// Runs before `current` and links exist (`$dir == $original_dir`).
@@ -41,6 +43,7 @@ pub enum HookPhase {
 
 /// Script hook context — variable substitution for `$dir`, `$persist_dir`,
 /// `$original_dir`, `$version`.
+#[cfg(feature = "experimental-lifecycle")]
 pub struct HookContext<'a> {
     pub version_dir: &'a Path,
     pub persist_dir: &'a Path,
@@ -59,6 +62,7 @@ pub struct HookContext<'a> {
     pub fnames: &'a [String],
 }
 
+#[cfg(feature = "experimental-lifecycle")]
 impl<'a> HookContext<'a> {
     /// A hook that runs standalone, without scoop's PowerShell library.
     ///
@@ -152,6 +156,7 @@ impl<'a> HookContext<'a> {
     }
 }
 
+#[cfg(feature = "experimental-lifecycle")]
 fn format_extra_hook_vars(ctx: &HookContext<'_>) -> String {
     let mut out = String::new();
     if let Some(app) = ctx.app {
@@ -185,6 +190,7 @@ fn format_extra_hook_vars(ctx: &HookContext<'_>) -> String {
 /// Writes the hook body to a temporary `.ps1` file with safely quoted variables,
 /// then runs it via `powershell.exe -File`. This avoids command-line injection
 /// from unquoted filesystem paths.
+#[cfg(feature = "experimental-lifecycle")]
 pub fn run_powershell_script(lines: &[String], ctx: &HookContext) -> Result<()> {
     if lines.is_empty() {
         return Ok(());
@@ -234,7 +240,7 @@ pub fn run_powershell_script(lines: &[String], ctx: &HookContext) -> Result<()> 
 /// Run a PowerShell snippet and return what it printed to stdout.
 ///
 /// For callers that need the answer rather than just success — `checkup` asks Windows
-/// Defender a question this way. Like [`run_powershell_script`] the body goes through a
+/// Defender a question this way. Like `run_powershell_script` the body goes through a
 /// temporary file rather than `-Command`, because a script passed on the command line is
 /// re-parsed by the C runtime before PowerShell ever sees it, and a double quote inside it
 /// no longer survives as written.
@@ -357,6 +363,11 @@ mod tests {
         );
         assert_eq!(quote_powershell_string("C:\\程序\\bin"), "'C:\\程序\\bin'");
     }
+}
+
+#[cfg(all(test, feature = "experimental-lifecycle"))]
+mod hook_tests {
+    use super::*;
 
     /// The hook header must define all four variables Scoop's `Invoke-HookScript` makes
     /// available (`lib/install.ps1:143`), since manifests reference them by name.

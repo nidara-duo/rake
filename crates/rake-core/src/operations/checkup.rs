@@ -69,6 +69,7 @@ pub fn run_checkup(session: &Session, verbose: bool) -> Result<CheckupReport> {
     let use_external_7zip = session.config().use_external_7zip == Some(true);
 
     let mut items = vec![
+        check_scoop_installed(session),
         check_main_bucket(session)?,
         check_7zip(&installed, use_external_7zip),
         check_helper_installed(
@@ -93,6 +94,30 @@ pub fn run_checkup(session: &Session, verbose: bool) -> Result<CheckupReport> {
     }
 
     Ok(CheckupReport { items })
+}
+
+fn check_scoop_installed(session: &Session) -> CheckupItem {
+    let scoop_current = session
+        .config()
+        .root_path
+        .as_deref()
+        .map(|root| root.join("apps").join("scoop").join("current"));
+    let found = scoop_current
+        .as_deref()
+        .is_some_and(std::path::Path::is_dir);
+    scoop_installed_item(found)
+}
+
+fn scoop_installed_item(installed: bool) -> CheckupItem {
+    if installed {
+        CheckupItem::ok("Scoop installation")
+    } else {
+        CheckupItem::error(
+            "Scoop installation",
+            "Scoop is not installed! Rake is a companion tool and requires Scoop.",
+            Some("irm get.scoop.sh | iex"),
+        )
+    }
 }
 
 fn check_main_bucket(session: &Session) -> Result<CheckupItem> {
@@ -365,6 +390,7 @@ mod tests {
     #[test]
     fn failing_checks_always_carry_advice() {
         let items = [
+            scoop_installed_item(false),
             filesystem_item(false),
             long_paths_item(false),
             developer_mode_item(false),
@@ -381,6 +407,7 @@ mod tests {
     #[test]
     fn passing_checks_carry_no_advice() {
         for item in [
+            scoop_installed_item(true),
             filesystem_item(true),
             long_paths_item(true),
             developer_mode_item(true),
@@ -418,5 +445,16 @@ mod tests {
         let missing = check_7zip(&[], false);
         assert_eq!(missing.severity, CheckupSeverity::Warning);
         assert_eq!(missing.help.as_deref(), Some("scoop install 7zip"));
+    }
+
+    #[test]
+    fn scoop_installation_check_reports_error_when_missing() {
+        let missing = scoop_installed_item(false);
+        assert_eq!(missing.severity, CheckupSeverity::Error);
+        assert_eq!(missing.help.as_deref(), Some("irm get.scoop.sh | iex"));
+
+        let present = scoop_installed_item(true);
+        assert_eq!(present.severity, CheckupSeverity::Info);
+        assert!(present.help.is_none());
     }
 }

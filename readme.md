@@ -48,9 +48,16 @@ Thanks to Rust's native compilation and highly optimized I/O operations, Rake ex
 The project is split into a set of highly decoupled, modular crates to ensure code maintainability and testability:
 - `rake-domain` — Pure domain types, manifest parsing, and strict validation rules (completely decoupled from I/O and network layers).
 - `rake-core` — The heavy-lifter. Handles async execution, state management, package operations, and the internal Event Bus.
-- `rake-cli` — Terminal frontend powered by `Clap` for argument parsing and `Indicatif` for beautiful interactive progress bars.
+- `rake-cli` — Terminal frontend powered by `Clap` for argument parsing (`Indicatif` progress bars are compiled only with `--features experimental-lifecycle`).
 - `rake-hash` — Highly efficient file hashing backend.
-- `rake-shim-bin` — Ultra-lightweight Windows executable templates for low-overhead application shimming.
+- `rake-shim-bin` — Ultra-lightweight Windows executable templates for low-overhead application shimming (embedded only with `--features experimental-lifecycle`).
+
+---
+
+## 📋 Prerequisites
+
+- **Windows 10 / 11** (`x86_64`, `i686`, or `aarch64`).
+- **[Scoop](https://scoop.sh/)** installed (`irm get.scoop.sh | iex`) — Rake is a companion for an existing Scoop installation, sharing its root directory, buckets, configuration, and download cache while leaving package installs and updates to `scoop`.
 
 ---
 

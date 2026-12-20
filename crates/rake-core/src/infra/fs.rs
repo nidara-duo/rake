@@ -26,6 +26,7 @@ pub fn remove_symlink(path: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "experimental-lifecycle")]
 pub fn create_junction(target: &Path, link: &Path) -> Result<()> {
     junction::create(target, link).map_err(|e| crate::Error::Io(std::io::Error::other(e)))?;
     // Scoop sets +R on junctions to prevent accidental deletion

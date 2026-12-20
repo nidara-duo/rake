@@ -6,6 +6,26 @@ license.workspace = true
 repository.workspace = true
 description = "Rake engine — orchestration, infrastructure traits, operations"
 
+[features]
+default = []
+experimental-lifecycle = [
+    "dep:sevenz-rust2",
+    "dep:tar",
+    "dep:flate2",
+    "dep:bzip2",
+    "dep:xz2",
+    "dep:junction",
+    "zip/aes-crypto",
+    "zip/bzip2",
+    "zip/deflate",
+    "zip/deflate64",
+    "zip/lzma",
+    "zip/ppmd",
+    "zip/time",
+    "zip/xz",
+    "zip/zstd",
+]
+
 [dependencies]
 rake-domain = { path = "../rake-domain" }
 rake-hash = { path = "../rake-hash" }
@@ -16,12 +36,12 @@ reqwest = { version = "0.12", features = ["stream"] }
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-zip = "9"
-sevenz-rust2 = "0.28"
-tar = "0.4"
-flate2 = "1"
-bzip2 = "0.6"
-xz2 = "0.1"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+sevenz-rust2 = { version = "0.28", optional = true }
+tar = { version = "0.4", optional = true }
+flate2 = { version = "1", optional = true }
+bzip2 = { version = "0.6", optional = true }
+xz2 = { version = "0.1", optional = true }
 futures-util = "0.3"
 remove_dir_all = "1"
 walkdir = "3"
@@ -34,7 +54,7 @@ sha2.workspace = true
 hex.workspace = true
 git2 = { version = "0.21", features = ["https", "ssh"] }
 tempfile.workspace = true
-junction = "2"
+junction = { version = "2", optional = true }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_System_Registry",

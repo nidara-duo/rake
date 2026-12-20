@@ -1,26 +1,39 @@
+#[cfg(feature = "experimental-lifecycle")]
 mod detect;
+#[cfg(feature = "experimental-lifecycle")]
 mod inno;
+#[cfg(feature = "experimental-lifecycle")]
 mod msi;
+#[cfg(feature = "experimental-lifecycle")]
 mod sevenz;
+#[cfg(feature = "experimental-lifecycle")]
 mod staging;
+#[cfg(feature = "experimental-lifecycle")]
 mod tar;
-#[cfg(test)]
+#[cfg(all(test, feature = "experimental-lifecycle"))]
 mod tests;
 mod zip;
 
-use std::path::Path;
+pub(crate) use zip::extract_zip_native;
 
-use async_trait::async_trait;
-
-use crate::Result;
-
+#[cfg(feature = "experimental-lifecycle")]
 pub use detect::{detect_format, detect_format_for_url};
+#[cfg(feature = "experimental-lifecycle")]
 pub use inno::{extract_innosetup, extract_innosetup_with_script};
+#[cfg(feature = "experimental-lifecycle")]
 pub(crate) use staging::normalize_manifest_dir;
 
+#[cfg(feature = "experimental-lifecycle")]
 use self::staging::StagedExtraction;
+#[cfg(feature = "experimental-lifecycle")]
+use crate::Result;
+#[cfg(feature = "experimental-lifecycle")]
+use async_trait::async_trait;
+#[cfg(feature = "experimental-lifecycle")]
+use std::path::Path;
 
 /// Supported archive container and compression formats.
+#[cfg(feature = "experimental-lifecycle")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArchiveFormat {
     Zip,
@@ -40,6 +53,7 @@ pub enum ArchiveFormat {
     External7z,
 }
 
+#[cfg(feature = "experimental-lifecycle")]
 #[async_trait]
 pub trait ArchiveService: Send + Sync {
     /// `format` must be resolved by the caller via
@@ -60,10 +74,12 @@ pub trait ArchiveService: Send + Sync {
 /// misses helper apps installed under the root (the previous default
 /// behaviour, and the root cause of `7z: BadSignature` failures on
 /// self-extracting archives like Git for Windows' PortableGit).
+#[cfg(feature = "experimental-lifecycle")]
 pub struct NativeArchive {
     root: Option<std::path::PathBuf>,
 }
 
+#[cfg(feature = "experimental-lifecycle")]
 impl NativeArchive {
     /// Construct a native archive extractor, optionally searching `root` for helper tools.
     pub fn new(root: Option<std::path::PathBuf>) -> Self {
@@ -127,6 +143,7 @@ impl NativeArchive {
     }
 }
 
+#[cfg(feature = "experimental-lifecycle")]
 #[async_trait]
 impl ArchiveService for NativeArchive {
     async fn extract(&self, src: &Path, dest: &Path, format: ArchiveFormat) -> Result<()> {
@@ -134,6 +151,7 @@ impl ArchiveService for NativeArchive {
     }
 }
 
+#[cfg(feature = "experimental-lifecycle")]
 async fn extract_plain(src: &Path, dest: &Path, format: ArchiveFormat) -> Result<()> {
     match format {
         ArchiveFormat::TarGz
